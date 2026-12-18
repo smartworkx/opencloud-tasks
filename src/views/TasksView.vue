@@ -14,7 +14,7 @@
         </li>
       </ul>
     </nav>
-    <section class="ext:flex-1 ext:overflow-y-auto ext:p-4">
+    <section ref="scroller" class="ext:flex-1 ext:overflow-y-auto ext:p-4">
       <h1 class="ext:mb-4 ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
       <p v-if="error" class="ext:mb-2 ext:text-red-600">{{ error }}</p>
       <form class="ext:mb-4" @submit.prevent="add">
@@ -34,12 +34,15 @@
             'ext:border-t-2 ext:border-t-blue-500': over?.uid === task.uid && !over.after,
             'ext:border-b-2 ext:border-b-blue-500': over?.uid === task.uid && over.after
           }"
-          draggable="true"
-          @dragstart="dragUid = task.uid"
-          @dragover.prevent="over = { uid: task.uid, after: isLowerHalf($event) }"
-          @dragend="dragUid = over = undefined"
-          @drop.prevent="drop(task.uid)"
+          :data-uid="task.uid"
         >
+          <span
+            class="drag-handle ext:cursor-grab ext:select-none ext:px-2 ext:text-lg ext:opacity-60"
+            style="touch-action: none"
+            :aria-label="$gettext('Drag to reorder')"
+            @pointerdown.prevent="startDrag(task.uid)"
+            >⠿</span
+          >
           <input type="checkbox" :checked="task.completed" @change="toggle(task)" />
           <span :style="{ color: priorityColor(task.priority) }">{{ task.summary }}</span>
           <span v-if="task.due" class="ext:text-sm ext:opacity-70">{{
@@ -83,9 +86,33 @@ const error = ref('')
 const dragUid = ref<string>()
 const over = ref<{ uid: string; after: boolean }>()
 
-const isLowerHalf = (e: DragEvent) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  return e.clientY > r.top + r.height / 2
+const scroller = ref<HTMLElement>()
+
+// Pointer events (not HTML5 drag and drop) so the handle works with a finger as well as a mouse.
+function startDrag(uid: string) {
+  dragUid.value = uid
+  const move = (ev: PointerEvent) => {
+    const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
+    const row = el?.closest<HTMLElement>('[data-uid]')
+    if (row) {
+      const r = row.getBoundingClientRect()
+      over.value = { uid: row.dataset.uid!, after: ev.clientY > r.top + r.height / 2 }
+    }
+    const box = scroller.value?.getBoundingClientRect()
+    if (box && ev.clientY < box.top + 50) scroller.value!.scrollBy(0, -12)
+    if (box && ev.clientY > box.bottom - 50) scroller.value!.scrollBy(0, 12)
+  }
+  const end = async (ev: PointerEvent) => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', end)
+    const target = over.value?.uid
+    if (ev.type === 'pointerup' && target && target !== uid) await drop(target)
+    else dragUid.value = over.value = undefined
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
 }
 
 // completed tasks are hidden, like Todoist's default view

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from '@playwright/test'
 // @ts-expect-error plain .mjs helper
 import { seed } from '../../scripts/seed.mjs'
 
@@ -35,20 +35,52 @@ test('completing a task hides it and keeps it completed after reload', async ({ 
   await expect(page.getByText('Call the plumber')).toBeHidden()
 })
 
-test('dragging a task above another changes the order and keeps it after reload', async ({
+// defaultBrowserType can't be set inside a describe group
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const { defaultBrowserType: _unused, ...phone } = devices['Pixel 7']
+
+const rowsOf = (page: Page) =>
+  page.locator('main li').filter({ has: page.locator('input[type=checkbox]') })
+
+test('dragging a task by its handle changes the order and keeps it after reload', async ({
   page
 }) => {
   await openTasks(page)
-  const rows = page.locator('main li').filter({ has: page.locator('input[type=checkbox]') })
+  const rows = rowsOf(page)
   await expect(rows.nth(3)).toContainText('Call the plumber')
   await expect(rows.nth(4)).toContainText('Plan holiday')
   await rows
     .filter({ hasText: 'Plan holiday' })
-    .dragTo(rows.filter({ hasText: 'Call the plumber' }), {
-      targetPosition: { x: 20, y: 2 }
-    })
+    .locator('.drag-handle')
+    .dragTo(rows.filter({ hasText: 'Call the plumber' }), { targetPosition: { x: 40, y: 2 } })
   await expect(rows.nth(3)).toContainText('Plan holiday')
   await page.reload()
   await expect(rows.nth(3)).toContainText('Plan holiday')
   await expect(rows.nth(4)).toContainText('Call the plumber')
+})
+
+test.describe('on a phone', () => {
+  test.use(phone)
+
+  test('dragging with a finger reorders tasks', async ({ page }) => {
+    await openTasks(page)
+    const rows = rowsOf(page)
+    await expect(rows.nth(4)).toContainText('Plan holiday')
+    const from = (await rows.nth(4).locator('.drag-handle').boundingBox())!
+    const to = (await rows.nth(3).boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y }]
+      })
+    const x = from.x + from.width / 2
+    const y0 = from.y + from.height / 2
+    await touch('touchStart', x, y0)
+    for (let i = 1; i <= 8; i++) await touch('touchMove', x, y0 + ((to.y + 2 - y0) * i) / 8)
+    await touch('touchEnd', x, to.y + 2)
+    await expect(rows.nth(3)).toContainText('Plan holiday')
+    await page.reload()
+    await expect(rows.nth(3)).toContainText('Plan holiday')
+  })
 })

@@ -125,6 +125,46 @@ export function setDone(raw: string, done: boolean, now = new Date()): string {
   return lines.join('\r\n') + '\r\n'
 }
 
+/** `due` is `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` like Task.due; '' removes the due date. */
+export function setDue(raw: string, due: string, tz: string): string {
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !/^DUE[:;]/i.test(l))
+  if (due) {
+    const [date, time] = due.split('T')
+    const ymd = date.replace(/-/g, '')
+    lines.splice(
+      lines.findIndex((l) => /^END:VTODO/i.test(l)),
+      0,
+      time ? `DUE;TZID=${tz}:${ymd}T${time.replace(':', '')}00` : `DUE;VALUE=DATE:${ymd}`
+    )
+  }
+  return lines.join('\r\n') + '\r\n'
+}
+
+/** Change title, notes and/or priority (0 = none); fields left undefined and unknown properties stay. */
+export function setFields(
+  raw: string,
+  f: { summary?: string; description?: string; priority?: number }
+): string {
+  const set: Record<string, string> = {}
+  if (f.summary !== undefined) set.SUMMARY = escape(f.summary)
+  if (f.description !== undefined) set.DESCRIPTION = escape(f.description)
+  if (f.priority !== undefined) set.PRIORITY = f.priority ? String(f.priority) : ''
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !Object.keys(set).some((k) => new RegExp(`^${k}[:;]`, 'i').test(l)))
+  const end = lines.findIndex((l) => /^END:VTODO/i.test(l))
+  lines.splice(
+    end,
+    0,
+    ...Object.entries(set)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${k}:${v}`)
+  )
+  return lines.join('\r\n') + '\r\n'
+}
+
 export function setOrder(raw: string, order: number): string {
   const lines = unfold(raw)
     .split(/\r?\n/)

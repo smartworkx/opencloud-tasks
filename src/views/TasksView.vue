@@ -82,9 +82,59 @@
             :style="{ color: priorityColor(task.priority) }"
             >{{ task.summary }}</span
           >
-          <span v-if="task.due" class="ext:text-sm ext:opacity-70">{{
-            task.due.replace('T', ' ')
-          }}</span>
+          <template v-if="editing === task.uid">
+            <input
+              type="date"
+              :aria-label="$gettext('Due date')"
+              :value="task.due.slice(0, 10)"
+              @change="saveDue(task, inputValue($event), task.due.slice(11, 16))"
+            />
+            <input
+              v-if="task.due"
+              type="time"
+              :aria-label="$gettext('Due time')"
+              :value="task.due.slice(11, 16)"
+              @change="saveDue(task, task.due.slice(0, 10), inputValue($event))"
+            />
+            <button v-if="task.due" class="ext:text-sm" @click="saveDue(task, '', '')">
+              {{ $gettext('Clear date') }}
+            </button>
+            <button class="ext:text-sm" @click="editing = undefined">{{ $gettext('Done') }}</button>
+          </template>
+          <button v-else class="ext:text-sm ext:opacity-70" @click="editing = task.uid">
+            {{ task.due ? task.due.replace('T', ' ') : $gettext('Set date') }}
+          </button>
+          <button class="ext:text-sm ext:opacity-70" @click="openEditor(task)">
+            {{ $gettext('Edit') }}
+          </button>
+          <form
+            v-if="editor?.uid === task.uid"
+            class="ext:flex ext:w-full ext:flex-col ext:gap-2 ext:py-2"
+            @submit.prevent="saveEditor(task)"
+          >
+            <label
+              >{{ $gettext('Title') }}
+              <input v-model="editor.summary" class="ext:w-full ext:border" required />
+            </label>
+            <label
+              >{{ $gettext('Notes') }}
+              <textarea v-model="editor.description" class="ext:w-full ext:border" rows="3" />
+            </label>
+            <label
+              >{{ $gettext('Priority') }}
+              <select v-model.number="editor.priority">
+                <option :value="1">{{ $gettext('P1 urgent') }}</option>
+                <option :value="5">{{ $gettext('P2 high') }}</option>
+                <option :value="9">{{ $gettext('P3 medium') }}</option>
+                <option :value="0">{{ $gettext('P4 none') }}</option>
+              </select>
+            </label>
+            <div class="ext:flex ext:gap-2">
+              <button type="submit">{{ $gettext('Save') }}</button>
+              <button type="button" @click="editor = undefined">{{ $gettext('Cancel') }}</button>
+              <button type="button" @click="remove(task)">{{ $gettext('Delete') }}</button>
+            </div>
+          </form>
         </li>
       </ul>
     </section>
@@ -108,6 +158,8 @@ import {
   reorder,
   reorderProjects,
   setDone,
+  setDue,
+  setFields,
   setOrder,
   type Project,
   type Task
@@ -119,6 +171,9 @@ const { showMessage } = useMessages()
 const { $gettext } = useGettext()
 const showCompleted = ref(false)
 const showClosed = ref(false)
+const editing = ref<string>()
+const editor = ref<{ uid: string; summary: string; description: string; priority: number }>()
+const inputValue = (e: Event) => (e.target as HTMLInputElement).value
 const router = useRouter()
 
 // On a 401 let OpenCloud renew the login (it logs the user out only if that fails), then retry once.
@@ -268,6 +323,72 @@ async function toggle(task: Task, e: Event) {
         }
       ]
     })
+}
+
+function openEditor(task: Task) {
+  editor.value = {
+    uid: task.uid,
+    summary: task.summary,
+    description: task.description,
+    priority: task.priority
+  }
+}
+
+async function saveEditor(task: Task) {
+  const { summary, description, priority } = editor.value!
+  const ok = await run(async () => {
+    await makeRequest('PUT', origin + task.href, {
+      data: setFields(task.raw, { summary: summary.trim(), description, priority }),
+      headers: { 'Content-Type': 'text/calendar' }
+    })
+    await select(current.value!)
+    return true
+  })
+  if (ok) editor.value = undefined
+}
+
+// Undo puts the saved iCalendar text back under the same address.
+async function remove(task: Task) {
+  const ok = await run(async () => {
+    await makeRequest('DELETE', origin + task.href)
+    await select(current.value!)
+    return true
+  })
+  if (!ok) return
+  editor.value = undefined
+  showMessage({
+    title: $gettext('Task deleted'),
+    desc: task.summary,
+    timeout: 10,
+    status: 'passive',
+    actions: [
+      {
+        name: 'undo-delete',
+        icon: { name: 'arrow-go-back' },
+        label: () => $gettext('Undo'),
+        isVisible: () => true,
+        handler: () =>
+          void run(async () => {
+            await makeRequest('PUT', origin + task.href, {
+              data: task.raw,
+              headers: { 'Content-Type': 'text/calendar' }
+            })
+            await select(current.value!)
+          })
+      }
+    ]
+  })
+}
+
+async function saveDue(task: Task, date: string, time: string) {
+  await run(async () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    await makeRequest('PUT', origin + task.href, {
+      data: setDue(task.raw, date && time ? `${date}T${time}` : date, tz),
+      headers: { 'Content-Type': 'text/calendar' }
+    })
+    await select(current.value!)
+  })
 }
 
 async function drop(targetUid: string) {

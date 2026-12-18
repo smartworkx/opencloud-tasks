@@ -3,6 +3,8 @@ import {
   reorderProjects,
   projectOrderBody,
   projectClosedBody,
+  setDue,
+  setFields,
   setOrder,
   nest,
   newTaskIcs,
@@ -169,5 +171,59 @@ describe('projects', () => {
   })
   it('builds the PROPPATCH body', () => {
     expect(projectOrderBody(3)).toContain('<a:calendar-order>3</a:calendar-order>')
+  })
+})
+
+describe('setDue', () => {
+  const base = (extra = '') =>
+    `BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:d1\r\nSUMMARY:Pay rent\r\nPRIORITY:1\r\n${extra}END:VTODO\r\nEND:VCALENDAR\r\n`
+
+  it('sets a date without a time', () => {
+    const out = setDue(base(), '2027-05-01', 'Europe/Amsterdam')
+    expect(out).toContain('DUE;VALUE=DATE:20270501')
+    expect(parseTask('/x.ics', out).due).toBe('2027-05-01')
+  })
+  it('sets a date with a time in the given time zone', () => {
+    const out = setDue(base(), '2027-05-01T09:30', 'Europe/Amsterdam')
+    expect(out).toContain('DUE;TZID=Europe/Amsterdam:20270501T093000')
+    expect(parseTask('/x.ics', out).due).toBe('2027-05-01T09:30')
+  })
+  it('replaces an existing due date and keeps the other properties', () => {
+    const out = setDue(base('DUE;TZID=Europe/Amsterdam:20260914T193000\r\n'), '2027-01-02', 'UTC')
+    expect(out.match(/^DUE/gm)).toHaveLength(1)
+    expect(out).toContain('SUMMARY:Pay rent')
+    expect(out).toContain('PRIORITY:1')
+  })
+  it('clears the due date with an empty value', () => {
+    const out = setDue(base('DUE;VALUE=DATE:20260914\r\n'), '', 'UTC')
+    expect(out).not.toContain('DUE')
+    expect(parseTask('/x.ics', out).due).toBe('')
+  })
+})
+
+describe('setFields', () => {
+  const raw =
+    'BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:f1\r\nSUMMARY:Old\r\nDESCRIPTION:old\r\n notes\r\nPRIORITY:1\r\nRRULE:FREQ=MONTHLY\r\nEND:VTODO\r\nEND:VCALENDAR\r\n'
+
+  it('changes title, notes and priority and keeps unknown properties', () => {
+    const out = parseTask(
+      '/x.ics',
+      setFields(raw, { summary: 'New, title', description: 'a\nb', priority: 5 })
+    )
+    expect(out.summary).toBe('New, title')
+    expect(out.description).toBe('a\nb')
+    expect(out.priority).toBe(5)
+    expect(out.raw).toContain('RRULE:FREQ=MONTHLY')
+    expect(out.raw.match(/^SUMMARY/gm)).toHaveLength(1)
+  })
+  it('leaves fields that are not given alone', () => {
+    const out = parseTask('/x.ics', setFields(raw, { priority: 0 }))
+    expect(out.summary).toBe('Old')
+    expect(out.description).toBe('oldnotes') // folded line: the continuation's leading space is dropped (RFC 5545)
+    expect(out.priority).toBe(0)
+    expect(out.raw).not.toContain('PRIORITY')
+  })
+  it('removes the notes when empty', () => {
+    expect(setFields(raw, { description: '' })).not.toContain('DESCRIPTION')
   })
 })

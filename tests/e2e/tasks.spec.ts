@@ -59,6 +59,23 @@ test('dragging a task by its handle changes the order and keeps it after reload'
   await expect(rows.nth(4)).toContainText('Call the plumber')
 })
 
+test('dragging a project changes the project order and keeps it after reload', async ({ page }) => {
+  await openTasks(page)
+  const names = page.locator('nav li button')
+  await expect(names.nth(0)).toContainText('Personal Calendar')
+  await expect(names.nth(1)).toContainText('Errands')
+  await page
+    .locator('nav li', { hasText: 'Errands' })
+    .locator('.drag-handle')
+    .dragTo(page.locator('nav li', { hasText: 'Personal Calendar' }), {
+      targetPosition: { x: 40, y: 2 }
+    })
+  await expect(names.nth(0)).toContainText('Errands')
+  await page.reload()
+  await expect(names.nth(0)).toContainText('Errands')
+  await expect(names.nth(1)).toContainText('Personal Calendar')
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

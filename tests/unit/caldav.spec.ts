@@ -1,5 +1,7 @@
 import {
   reorder,
+  reorderProjects,
+  projectOrderBody,
   setOrder,
   nest,
   newTaskIcs,
@@ -64,7 +66,7 @@ describe('caldav', () => {
           '<response><href>/caldav/u/todo/</href><propstat><prop><displayname>Inbox</displayname><resourcetype><collection/><c:calendar/></resourcetype></prop></propstat></response><response><href>/caldav/u/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response>'
         )
       )
-    ).toEqual([{ href: '/caldav/u/todo/', name: 'Inbox' }])
+    ).toEqual([{ href: '/caldav/u/todo/', name: 'Inbox', order: 0 }])
     expect(
       parseTasks(
         ms(
@@ -115,5 +117,45 @@ describe('reorder', () => {
     expect(parseTask('/x/a.ics', out).order).toBe(9)
     expect(out).toContain('SUMMARY:a')
     expect(out.match(/X-APPLE-SORT-ORDER/g)).toHaveLength(1)
+  })
+})
+
+describe('projects', () => {
+  const xml = (items: [string, string, string][]) =>
+    `<multistatus xmlns="DAV:" xmlns:ICAL="http://apple.com/ns/ical/">${items
+      .map(
+        ([h, n, o]) =>
+          `<response><href>${h}</href><propstat><prop><displayname>${n}</displayname><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype>${o ? `<ICAL:calendar-order>${o}</ICAL:calendar-order>` : ''}</prop></propstat></response>`
+      )
+      .join('')}</multistatus>`
+
+  it('reads and sorts by calendar-order', () => {
+    const ps = parseProjects(
+      xml([
+        ['/a/', 'A', '2'],
+        ['/b/', 'B', '1'],
+        ['/c/', 'C', '']
+      ])
+    )
+    expect(ps.map((p) => p.name)).toEqual(['C', 'B', 'A'])
+  })
+  it('reorders projects, also when none has an order yet', () => {
+    const ps = parseProjects(
+      xml([
+        ['/a/', 'A', ''],
+        ['/b/', 'B', ''],
+        ['/c/', 'C', '']
+      ])
+    )
+    const changes = reorderProjects(ps, '/c/', '/a/')
+    expect(changes.map((c) => [c.project.name, c.order])).toEqual([
+      ['C', 1],
+      ['A', 2],
+      ['B', 3]
+    ])
+    expect(reorderProjects(ps, '/c/', '/c/')).toEqual([])
+  })
+  it('builds the PROPPATCH body', () => {
+    expect(projectOrderBody(3)).toContain('<a:calendar-order>3</a:calendar-order>')
   })
 })

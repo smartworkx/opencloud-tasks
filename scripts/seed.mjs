@@ -39,6 +39,24 @@ export async function seed() {
     ).text()
   ).match(/<[^>]*href>(\/caldav\/[^/<]+\/)</)[1]
   const cal = `${home}def-calendar/`
+  // a second project (409/405 when it exists), and both in a known order for the project drag test
+  await dav(
+    'MKCOL',
+    `${home}errands/`,
+    '<mkcol xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><set><prop><resourcetype><collection/><c:calendar/></resourcetype><displayname>Errands</displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></prop></set></mkcol>',
+    { 'Content-Type': 'application/xml' }
+  )
+  for (const [path, order] of [
+    [cal, 1],
+    [`${home}errands/`, 2]
+  ]) {
+    await dav(
+      'PROPPATCH',
+      path,
+      `<propertyupdate xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/"><set><prop><a:calendar-order>${order}</a:calendar-order></prop></set></propertyupdate>`,
+      { 'Content-Type': 'application/xml' }
+    )
+  }
   const list = await (
     await dav('PROPFIND', cal, '<propfind xmlns="DAV:"><prop/></propfind>', { Depth: '1' })
   ).text()

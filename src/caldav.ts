@@ -1,6 +1,7 @@
 export interface Project {
   href: string
   name: string
+  order: number // Apple calendar-order, 0 when unset
 }
 
 export interface Task {
@@ -58,7 +59,12 @@ const text = (el: Element, tag: string) => all(el, tag)[0]?.textContent ?? ''
 export function parseProjects(xml: string): Project[] {
   return responses(xml)
     .filter((r) => all(r, 'calendar').length)
-    .map((r) => ({ href: text(r, 'href'), name: text(r, 'displayname') }))
+    .map((r) => ({
+      href: text(r, 'href'),
+      name: text(r, 'displayname'),
+      order: Number(text(r, 'calendar-order')) || 0
+    }))
+    .sort((a, b) => a.order - b.order)
 }
 
 export function parseTasks(xml: string): Task[] {
@@ -147,18 +153,50 @@ export function reorder(
   const siblings = tasks
     .filter((t) => parentOf(t) === parentOf(moved))
     .sort((a, b) => a.order - b.order)
-  const list = siblings.filter((t) => t.uid !== uid)
-  list.splice(list.findIndex((t) => t.uid === targetUid) + (after ? 1 : 0), 0, moved)
-  // reuse the existing order values so other clients' numbering stays in range;
-  // shortcut: tasks without distinct values get 1..n, which can interleave oddly with other groups
-  const values = [...new Set(siblings.map((t) => t.order))].sort((a, b) => a - b)
-  const pool =
-    values.length === siblings.length && values[0] > 0 ? values : siblings.map((_, i) => i + 1)
-  return list.flatMap((task, i) => (task.order === pool[i] ? [] : [{ task, order: pool[i] }]))
+  return place(siblings, moved, targetUid, after, (t) => t.uid).map(({ item, order }) => ({
+    task: item,
+    order
+  }))
 }
 
+/** Move `id` before/after `targetId` in `items`; returns only the items whose order changed. */
+function place<T extends { order: number }>(
+  items: T[],
+  moved: T,
+  targetId: string,
+  after: boolean,
+  idOf: (t: T) => string
+): { item: T; order: number }[] {
+  const list = items.filter((t) => t !== moved)
+  list.splice(list.findIndex((t) => idOf(t) === targetId) + (after ? 1 : 0), 0, moved)
+  // reuse the existing order values so other clients' numbering stays in range;
+  // shortcut: items without distinct values get 1..n, which can interleave oddly with other groups
+  const values = [...new Set(items.map((t) => t.order))].sort((a, b) => a - b)
+  const pool = values.length === items.length && values[0] > 0 ? values : items.map((_, i) => i + 1)
+  return list.flatMap((item, i) => (item.order === pool[i] ? [] : [{ item, order: pool[i] }]))
+}
+
+export function reorderProjects(
+  projects: Project[],
+  href: string,
+  targetHref: string,
+  after = false
+): { project: Project; order: number }[] {
+  const moved = projects.find((p) => p.href === href)
+  if (!moved || href === targetHref || !projects.some((p) => p.href === targetHref)) return []
+  const sorted = [...projects].sort((a, b) => a.order - b.order)
+  return place(sorted, moved, targetHref, after, (p) => p.href).map(({ item, order }) => ({
+    project: item,
+    order
+  }))
+}
+
+export const projectOrderBody = (order: number) =>
+  '<d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:set><d:prop>' +
+  `<a:calendar-order>${order}</a:calendar-order></d:prop></d:set></d:propertyupdate>`
+
 export const PROPFIND_PROJECTS =
-  '<propfind xmlns="DAV:"><prop><displayname/><resourcetype/></prop></propfind>'
+  '<propfind xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/"><prop><displayname/><resourcetype/><a:calendar-order/></prop></propfind>'
 export const REPORT_TASKS =
   '<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><c:calendar-data/></d:prop>' +
   '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>'

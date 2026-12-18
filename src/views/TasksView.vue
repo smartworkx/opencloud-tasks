@@ -1,11 +1,27 @@
 <template>
   <main class="ext:flex ext:h-full">
-    <nav class="ext:w-64 ext:shrink-0 ext:overflow-y-auto ext:p-4">
+    <nav ref="nav" class="ext:w-64 ext:shrink-0 ext:overflow-y-auto ext:p-4">
       <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Projects') }}</h2>
       <ul>
-        <li v-for="p in projects" :key="p.href">
+        <li
+          v-for="p in projects"
+          :key="p.href"
+          class="ext:flex ext:items-center"
+          :class="{
+            'ext:border-t-2 ext:border-t-blue-500': over?.uid === p.href && !over.after,
+            'ext:border-b-2 ext:border-b-blue-500': over?.uid === p.href && over.after
+          }"
+          :data-href="p.href"
+        >
+          <span
+            class="drag-handle ext:cursor-grab ext:select-none ext:px-1 ext:opacity-60"
+            style="touch-action: none"
+            :aria-label="$gettext('Drag to reorder')"
+            @pointerdown.prevent="startDrag(p.href, 'project')"
+            >⠿</span
+          >
           <button
-            class="ext:w-full ext:rounded ext:px-2 ext:py-1 ext:text-left"
+            class="ext:flex-1 ext:rounded ext:px-2 ext:py-1 ext:text-left"
             :class="{ 'ext:font-semibold': p.href === current?.href }"
             @click="select(p)"
           >
@@ -40,7 +56,7 @@
             class="drag-handle ext:cursor-grab ext:select-none ext:px-2 ext:text-lg ext:opacity-60"
             style="touch-action: none"
             :aria-label="$gettext('Drag to reorder')"
-            @pointerdown.prevent="startDrag(task.uid)"
+            @pointerdown.prevent="startDrag(task.uid, 'task')"
             >⠿</span
           >
           <input type="checkbox" :checked="task.completed" @change="toggle(task)" />
@@ -65,7 +81,9 @@ import {
   newTaskIcs,
   parseProjects,
   parseTasks,
+  projectOrderBody,
   reorder,
+  reorderProjects,
   setDone,
   setOrder,
   type Project,
@@ -76,6 +94,7 @@ const { makeRequest } = useRequest()
 // shortcut: same-origin /caldav/ (OpenCloud proxies it to Radicale), no subpath installs
 const origin = window.location.origin
 const base = `${origin}/caldav/`
+let home = '' // the user's calendar home, set on mount
 const xml = { 'Content-Type': 'application/xml' }
 
 const projects = ref<Project[]>([])
@@ -87,27 +106,31 @@ const dragUid = ref<string>()
 const over = ref<{ uid: string; after: boolean }>()
 
 const scroller = ref<HTMLElement>()
+const nav = ref<HTMLElement>()
 
 // Pointer events (not HTML5 drag and drop) so the handle works with a finger as well as a mouse.
-function startDrag(uid: string) {
-  dragUid.value = uid
+function startDrag(id: string, kind: 'task' | 'project') {
+  dragUid.value = id
+  const key = kind === 'task' ? 'uid' : 'href'
   const move = (ev: PointerEvent) => {
     const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
-    const row = el?.closest<HTMLElement>('[data-uid]')
+    const row = el?.closest<HTMLElement>(`[data-${key}]`)
     if (row) {
       const r = row.getBoundingClientRect()
-      over.value = { uid: row.dataset.uid!, after: ev.clientY > r.top + r.height / 2 }
+      over.value = { uid: row.dataset[key]!, after: ev.clientY > r.top + r.height / 2 }
     }
-    const box = scroller.value?.getBoundingClientRect()
-    if (box && ev.clientY < box.top + 50) scroller.value!.scrollBy(0, -12)
-    if (box && ev.clientY > box.bottom - 50) scroller.value!.scrollBy(0, 12)
+    const area = (kind === 'task' ? scroller.value : nav.value) as HTMLElement | undefined
+    const box = area?.getBoundingClientRect()
+    if (box && ev.clientY < box.top + 50) area!.scrollBy(0, -12)
+    if (box && ev.clientY > box.bottom - 50) area!.scrollBy(0, 12)
   }
   const end = async (ev: PointerEvent) => {
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', end)
     window.removeEventListener('pointercancel', end)
     const target = over.value?.uid
-    if (ev.type === 'pointerup' && target && target !== uid) await drop(target)
+    if (ev.type === 'pointerup' && target && target !== id)
+      await (kind === 'task' ? drop(target) : dropProject(target))
     else dragUid.value = over.value = undefined
   }
   window.addEventListener('pointermove', move)
@@ -187,9 +210,24 @@ async function drop(targetUid: string) {
   })
 }
 
+async function dropProject(targetHref: string) {
+  const href = dragUid.value
+  const after = over.value?.after ?? false
+  dragUid.value = over.value = undefined
+  if (!href) return
+  await run(async () => {
+    for (const { project, order } of reorderProjects(projects.value, href, targetHref, after)) {
+      await dav('PROPPATCH', origin + project.href, projectOrderBody(order))
+    }
+    const keep = current.value?.href
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    current.value = projects.value.find((p) => p.href === keep) ?? current.value
+  })
+}
+
 onMounted(() =>
   run(async () => {
-    const home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
+    home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
     if (projects.value.length) await select(projects.value[0])
   })

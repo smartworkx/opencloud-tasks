@@ -385,3 +385,172 @@ export function searchTasks(tasks: Task[], q: string): Task[] {
     [t.summary, t.description, ...t.labels].some((f) => f.toLowerCase().includes(needle))
   )
 }
+
+type Pred = (t: Task) => boolean
+const bucket = (p: number) => (p === 0 ? 4 : p <= 3 ? 1 : p <= 6 ? 2 : 3)
+
+/**
+ * Saved-filter language, a subset of Todoist's: today, overdue, tomorrow, no date, N days, p1-p4,
+ * @label, #project, search: text, joined with & | ! and parentheses. undefined when it does not parse.
+ */
+export function parseFilter(
+  query: string,
+  ctx: { now: Date; project: (t: Task) => string }
+): Pred | undefined {
+  const today = ymd(ctx.now)
+  const plus = (n: number) =>
+    ymd(new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + n))
+  const day = (t: Task) => t.due.slice(0, 10)
+  const term = (raw: string): Pred | undefined => {
+    const x = raw.trim().toLowerCase()
+    let m: RegExpMatchArray | null
+    if (x === 'today') return (t) => day(t) === today
+    if (x === 'overdue') return (t) => !!t.due && day(t) < today
+    if (x === 'tomorrow') return (t) => day(t) === plus(1)
+    if (x === 'no date') return (t) => !t.due
+    if ((m = x.match(/^(\d+) days?$/)))
+      return (t) => !!t.due && day(t) >= today && day(t) <= plus(Number(m![1]))
+    if ((m = x.match(/^p([1-4])$/))) return (t) => bucket(t.priority) === Number(m![1])
+    if (x.startsWith('@') && x.length > 1)
+      return (t) => t.labels.some((l) => l.toLowerCase() === x.slice(1))
+    if (x.startsWith('#') && x.length > 1) return (t) => ctx.project(t).toLowerCase() === x.slice(1)
+    const needle = x.startsWith('search:') ? x.slice(7).trim() : ''
+    if (needle)
+      return (t) => [t.summary, t.description].some((f) => f.toLowerCase().includes(needle))
+    return undefined
+  }
+  let i = 0
+  const q = query
+  const ws = () => {
+    while (q[i] === ' ') i++
+  }
+  const atom = (): Pred | undefined => {
+    ws()
+    if (q[i] === '(') {
+      i++
+      const e = or()
+      ws()
+      if (!e || q[i] !== ')') return undefined
+      i++
+      return e
+    }
+    let j = i
+    while (j < q.length && !'&|()'.includes(q[j])) j++
+    const p = term(q.slice(i, j))
+    i = j
+    return p
+  }
+  const not = (): Pred | undefined => {
+    ws()
+    if (q[i] !== '!') return atom()
+    i++
+    const p = not()
+    return p && ((t) => !p(t))
+  }
+  const and = (): Pred | undefined => {
+    let l = not()
+    while (l) {
+      ws()
+      if (q[i] !== '&') break
+      i++
+      const r = not()
+      if (!r) return undefined
+      const a = l
+      l = (t) => a(t) && r(t)
+    }
+    return l
+  }
+  function or(): Pred | undefined {
+    let l = and()
+    while (l) {
+      ws()
+      if (q[i] !== '|') break
+      i++
+      const r = and()
+      if (!r) return undefined
+      const a = l
+      l = (t) => a(t) || r(t)
+    }
+    return l
+  }
+  const e = or()
+  ws()
+  return e && i === q.length ? e : undefined
+}
+
+/** Board columns by first label (Todoist sections live in CATEGORIES), tasks without one first. */
+export function boardColumns(tasks: Task[]): { name: string; tasks: Task[] }[] {
+  const cols = new Map<string, Task[]>()
+  for (const t of open(tasks).sort((a, b) => a.order - b.order)) {
+    const k = t.labels[0] ?? ''
+    cols.set(k, [...(cols.get(k) ?? []), t])
+  }
+  return [...cols]
+    .map(([name, ts]) => ({ name, tasks: ts }))
+    .sort((a, b) => (a.name === '' ? -1 : b.name === '' ? 1 : 0))
+}
+
+/** Weeks (Monday first) covering `month` (0-based), each day with the open tasks due on it. */
+export function monthGrid(year: number, month: number, tasks: Task[]) {
+  const offset = (new Date(year, month, 1).getDay() + 6) % 7
+  const weeks = Math.ceil((offset + new Date(year, month + 1, 0).getDate()) / 7)
+  const live = open(tasks)
+  return Array.from({ length: weeks }, (_, w) =>
+    Array.from({ length: 7 }, (_, d) => {
+      const day = new Date(year, month, 1 - offset + w * 7 + d)
+      const date = ymd(day)
+      return {
+        date,
+        inMonth: day.getMonth() === month,
+        tasks: live.filter((t) => t.due.slice(0, 10) === date)
+      }
+    })
+  )
+}
+
+export interface Template {
+  name: string
+  tasks: {
+    summary: string
+    description: string
+    priority: number
+    labels: string[]
+    parent: number
+  }[]
+}
+
+/** What is worth repeating: open tasks with structure, notes, priority and labels, no dates. */
+export function toTemplate(name: string, tasks: Task[]): Template {
+  const kept = open(tasks).sort((a, b) => a.order - b.order)
+  return {
+    name,
+    tasks: kept.map((t) => ({
+      summary: t.summary,
+      description: t.description,
+      priority: t.priority,
+      labels: t.labels,
+      parent: kept.findIndex((k) => k.uid === t.parent)
+    }))
+  }
+}
+
+export function fromTemplate(tpl: Template, now = new Date()): { uid: string; ics: string }[] {
+  const uids = tpl.tasks.map(() => crypto.randomUUID())
+  return tpl.tasks.map((t, i) => ({
+    uid: uids[i],
+    ics: setLabels(
+      setFields(newTaskIcs(uids[i], t.summary, i + 1, now, t.parent >= 0 ? uids[t.parent] : ''), {
+        description: t.description,
+        priority: t.priority
+      }),
+      t.labels
+    )
+  }))
+}
+
+export const newProjectBody = (name: string, order: number) =>
+  '<mkcol xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><set><prop>' +
+  '<resourcetype><collection/><c:calendar/></resourcetype>' +
+  `<displayname>${name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</displayname>` +
+  '<c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>' +
+  `<a:calendar-order>${order}</a:calendar-order></prop></set></mkcol>`

@@ -10,6 +10,12 @@ import {
   complete,
   dueView,
   searchTasks,
+  parseFilter,
+  boardColumns,
+  monthGrid,
+  toTemplate,
+  fromTemplate,
+  newProjectBody,
   setFields,
   setOrder,
   nest,
@@ -329,5 +335,116 @@ describe('views', () => {
     expect(searchTasks(tasks, 'home')).toHaveLength(1)
     expect(searchTasks(tasks, 'done')).toHaveLength(0)
     expect(searchTasks(tasks, ' ')).toHaveLength(0)
+  })
+})
+
+describe('filters', () => {
+  const now = new Date(2026, 11, 18, 12)
+  const mk = (summary: string, extra: string[] = []) =>
+    parseTask(`/p/${summary}.ics`, vtodo(extra).replace('SUMMARY:T', `SUMMARY:${summary}`))
+  const tasks = [
+    mk('overdue p1', ['DUE;VALUE=DATE:20200101', 'PRIORITY:1']),
+    mk('today', ['DUE;VALUE=DATE:20261218']),
+    mk('tomorrow', ['DUE;VALUE=DATE:20261219', 'CATEGORIES:home']),
+    mk('in a week', ['DUE;VALUE=DATE:20261224', 'PRIORITY:5']),
+    mk('nodate', ['CATEGORIES:home,work']),
+    mk('done', ['DUE;VALUE=DATE:20261218', 'STATUS:COMPLETED'])
+  ]
+  const run = (q: string) => {
+    const f = parseFilter(q, { now, project: () => 'Inbox' })
+    return f && tasks.filter((t) => !t.completed && f(t)).map((t) => t.summary)
+  }
+  it('matches dates', () => {
+    expect(run('today')).toEqual(['today'])
+    expect(run('overdue')).toEqual(['overdue p1'])
+    expect(run('tomorrow')).toEqual(['tomorrow'])
+    expect(run('no date')).toEqual(['nodate'])
+    expect(run('7 days')).toEqual(['today', 'tomorrow', 'in a week'])
+  })
+  it('matches priority, labels and project', () => {
+    expect(run('p1')).toEqual(['overdue p1'])
+    expect(run('p2')).toEqual(['in a week'])
+    expect(run('p4')).toEqual(['today', 'tomorrow', 'nodate'])
+    expect(run('@home')).toEqual(['tomorrow', 'nodate'])
+    expect(run('#inbox')).toHaveLength(5)
+    expect(run('#elsewhere')).toEqual([])
+    expect(run('search: week')).toEqual(['in a week'])
+  })
+  it('combines with & | ! and parentheses', () => {
+    expect(run('@home & !no date')).toEqual(['tomorrow'])
+    expect(run('p1 | today')).toEqual(['overdue p1', 'today'])
+    expect(run('(p1 | today) & overdue')).toEqual(['overdue p1'])
+  })
+  it('rejects what it does not understand', () => {
+    expect(run('')).toBeUndefined()
+    expect(run('nonsense')).toBeUndefined()
+    expect(run('today &')).toBeUndefined()
+    expect(run('(today')).toBeUndefined()
+  })
+})
+
+describe('board and calendar', () => {
+  const mk = (summary: string, extra: string[], order: number) =>
+    parseTask(
+      `/p/${summary}.ics`,
+      vtodo([`X-APPLE-SORT-ORDER:${order}`, ...extra]).replace('SUMMARY:T', `SUMMARY:${summary}`)
+    )
+  it('groups open tasks into columns by their first label, no label first', () => {
+    const cols = boardColumns([
+      mk('a', ['CATEGORIES:work'], 1),
+      mk('b', [], 2),
+      mk('c', ['CATEGORIES:home'], 3),
+      mk('d', ['CATEGORIES:work'], 4),
+      mk('x', ['STATUS:COMPLETED'], 5)
+    ])
+    expect(cols.map((c) => [c.name, c.tasks.map((t) => t.summary)])).toEqual([
+      ['', ['b']],
+      ['work', ['a', 'd']],
+      ['home', ['c']]
+    ])
+  })
+  it('lays out a month in weeks starting on Monday and puts tasks on their date', () => {
+    const grid = monthGrid(2026, 11, [mk('rent', ['DUE;VALUE=DATE:20261218'], 1)]) // December 2026
+    expect(grid[0][0].date).toBe('2026-11-30') // Monday before Tue 1 Dec
+    expect(grid.every((w) => w.length === 7)).toBe(true)
+    const day = grid.flat().find((d) => d.date === '2026-12-18')!
+    expect(day.tasks.map((t) => t.summary)).toEqual(['rent'])
+    expect(day.inMonth).toBe(true)
+    expect(grid.flat().find((d) => d.date === '2026-11-30')!.inMonth).toBe(false)
+  })
+})
+
+describe('templates and new projects', () => {
+  const mk = (summary: string, uid: string, extra: string[], order: number) =>
+    parseTask(
+      `/p/${uid}.ics`,
+      vtodo([`X-APPLE-SORT-ORDER:${order}`, ...extra])
+        .replace('UID:u', `UID:${uid}`)
+        .replace('SUMMARY:T', `SUMMARY:${summary}`)
+    )
+  const tasks = [
+    mk('Parent', 'p', ['PRIORITY:1', 'DUE;VALUE=DATE:20261218', 'DESCRIPTION:notes'], 1),
+    mk('Child', 'c', ['RELATED-TO;RELTYPE=PARENT:p', 'CATEGORIES:work'], 2),
+    mk('Done', 'd', ['STATUS:COMPLETED'], 3)
+  ]
+  it('keeps structure, notes, priority and labels, and drops dates and finished tasks', () => {
+    const tpl = toTemplate('Weekly', tasks)
+    expect(tpl.tasks).toHaveLength(2)
+    const made = fromTemplate(tpl).map((m) => parseTask('/x', m.ics))
+    const parent = made.find((t) => t.summary === 'Parent')!
+    const child = made.find((t) => t.summary === 'Child')!
+    expect(parent.priority).toBe(1)
+    expect(parent.description).toBe('notes')
+    expect(parent.due).toBe('')
+    expect(child.parent).toBe(parent.uid)
+    expect(child.labels).toEqual(['work'])
+    expect(parent.uid).not.toBe('p')
+    expect(parent.completed).toBe(false)
+  })
+  it('builds a MKCOL body that escapes the name and allows tasks only', () => {
+    const body = newProjectBody('Fish & <chips>', 3)
+    expect(body).toContain('Fish &amp; &lt;chips&gt;')
+    expect(body).toContain('name="VTODO"')
+    expect(body).toContain('>3<')
   })
 })

@@ -2,7 +2,11 @@ import { devices, expect, test, type Page } from '@playwright/test'
 // @ts-expect-error plain .mjs helper
 import { seed } from '../../scripts/seed.mjs'
 
-const openTasks = (page: Page) => page.goto('/tasks')
+// wait for the first project to load, otherwise typing happens before the page can use it
+const openTasks = async (page: Page) => {
+  await page.goto('/tasks')
+  await expect(page.getByText('Buy groceries')).toBeVisible()
+}
 
 test.beforeEach(async () => {
   await seed()
@@ -175,7 +179,7 @@ test('edits title, notes and priority, kept after reload', async ({ page }) => {
   await page.getByLabel('Title').fill('Call the electrician')
   await page.getByLabel('Notes').fill('about the fuse box')
   await page.getByLabel('Priority').selectOption('1')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   const row = rowsOf(page).filter({ hasText: 'Call the electrician' })
   await expect(row).toBeVisible()
   await page.reload()
@@ -228,13 +232,13 @@ test('moves a task under another parent and back to the top', async ({ page }) =
   await openTasks(page)
   await edit(page, 'Plan holiday')
   await page.getByLabel('Parent').selectOption({ label: 'Call the plumber' })
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row(page, 'Plan holiday')).not.toHaveCSS('padding-left', '0px')
   await page.reload()
   await expect(row(page, 'Plan holiday')).not.toHaveCSS('padding-left', '0px')
   await edit(page, 'Plan holiday')
   await page.getByLabel('Parent').selectOption({ label: 'No parent' })
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row(page, 'Plan holiday')).toHaveCSS('padding-left', '0px')
 })
 
@@ -242,7 +246,7 @@ test('moves a task to another project', async ({ page }) => {
   await openTasks(page)
   await edit(page, 'Call the plumber')
   await page.getByLabel(/^Project/).selectOption({ label: 'Errands' })
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row(page, 'Call the plumber')).toHaveCount(0)
   await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
   await expect(row(page, 'Call the plumber')).toHaveCount(1)
@@ -255,7 +259,7 @@ test('labels show on the row and can be searched', async ({ page }) => {
   await openTasks(page)
   await edit(page, 'Call the plumber')
   await page.getByLabel('Labels').fill('home, urgent')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row(page, 'Call the plumber')).toContainText('#urgent')
   await page.getByPlaceholder('Search tasks').fill('urgent')
   await expect(rowsOf(page)).toHaveCount(1)
@@ -288,6 +292,89 @@ test('search finds tasks in every project', async ({ page }) => {
   await page.getByPlaceholder('Search tasks').fill('passport')
   await expect(rowsOf(page)).toHaveCount(1)
   await expect(row(page, 'Renew passport')).toBeVisible()
+})
+
+const navButton = (page: Page, name: string) =>
+  page.locator('nav').getByRole('button', { name, exact: true })
+const localDay = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+test('a saved filter combines conditions across projects and survives a reload', async ({
+  page
+}) => {
+  await openTasks(page)
+  await page.getByPlaceholder('Filter name').fill('Urgent or late')
+  await page.getByPlaceholder('Filter query').fill('p1 | overdue')
+  await page.getByRole('button', { name: 'Add filter' }).click()
+  await navButton(page, 'Urgent or late').click()
+  await expect(row(page, 'Buy groceries')).toBeVisible()
+  await expect(row(page, 'Renew passport')).toBeVisible()
+  await expect(row(page, 'Call the plumber')).toHaveCount(0)
+  await page.reload()
+  await expect(navButton(page, 'Urgent or late')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete filter Urgent or late' }).click()
+  await expect(navButton(page, 'Urgent or late')).toHaveCount(0)
+})
+
+test('a filter that does not parse is refused', async ({ page }) => {
+  await openTasks(page)
+  await page.getByPlaceholder('Filter name').fill('Bad')
+  await page.getByPlaceholder('Filter query').fill('nonsense &')
+  await page.getByRole('button', { name: 'Add filter' }).click()
+  await expect(page.getByText('Invalid filter query')).toBeVisible()
+  await expect(navButton(page, 'Bad')).toHaveCount(0)
+})
+
+test('board layout groups tasks by label and is remembered', async ({ page }) => {
+  await openTasks(page)
+  await edit(page, 'Call the plumber')
+  await page.getByLabel('Labels').fill('work')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await expect(page.locator('h3', { hasText: 'No section' })).toBeVisible()
+  await expect(page.locator('h3', { hasText: 'work' }).locator('..')).toContainText(
+    'Call the plumber'
+  )
+  await page.reload()
+  await expect(page.locator('h3', { hasText: 'work' })).toBeVisible()
+})
+
+test('calendar layout shows a task on its due date', async ({ page }) => {
+  await openTasks(page)
+  await row(page, 'Call the plumber').getByRole('button', { name: 'Set date' }).click()
+  await row(page, 'Call the plumber').getByLabel('Due date').fill(localDay())
+  await expect(
+    row(page, 'Call the plumber').getByRole('button', { name: 'Clear date' })
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  await expect(page.locator(`[data-date="${localDay()}"]`)).toContainText('Call the plumber')
+})
+
+test('creates a project', async ({ page }) => {
+  await openTasks(page)
+  await page.getByPlaceholder('New project').fill('Garden')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Garden' })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('nav li').getByRole('button', { name: 'Garden' })).toBeVisible()
+})
+
+test('saves a project as a template and creates a project from it', async ({ page }) => {
+  await openTasks(page)
+  await navButton(page, 'Errands').click()
+  await page.getByPlaceholder('Template name').fill('Chores')
+  await page.getByRole('button', { name: 'Save project as template' }).click()
+  await page
+    .locator('[data-templates]')
+    .getByRole('button', { name: 'Chores', exact: true })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible()
+  await expect(row(page, 'Pay rent')).toBeVisible()
+  await expect(row(page, 'Pay rent')).not.toContainText('2099')
+  await page.reload()
+  await expect(page.locator('nav li').getByRole('button', { name: 'Chores' })).toBeVisible()
 })
 
 test.describe('on a phone', () => {

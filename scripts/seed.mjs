@@ -50,6 +50,12 @@ export async function seed() {
     ).text()
   ).match(/<[^>]*href>(\/caldav\/[^/<]+\/)</)[1]
   const cal = `${home}def-calendar/`
+  // projects created by earlier test runs
+  const homeList = await (
+    await dav('PROPFIND', home, '<propfind xmlns="DAV:"><prop/></propfind>', { Depth: '1' })
+  ).text()
+  for (const [, href] of homeList.matchAll(/<[^>]*href>(\/caldav\/[^/<]+\/[^/<]+\/)</g))
+    if (!/\/(def-calendar|errands)\/$/.test(href)) await dav('DELETE', href)
   // a second project (409/405 when it exists), and both in a known order for the project drag test
   await dav(
     'MKCOL',

@@ -19,6 +19,34 @@
           {{ v === 'today' ? $gettext('Today') : $gettext('Upcoming') }}
         </button>
       </div>
+      <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Filters') }}</h2>
+      <div class="ext:mb-2 ext:flex ext:flex-col">
+        <div v-for="f in filters" :key="f.name" class="ext:flex">
+          <button
+            class="ext:flex-1 ext:rounded ext:px-2 ext:py-1 ext:text-left"
+            :class="{ 'ext:font-semibold': view === 'filter' && activeFilter?.name === f.name }"
+            @click="showFilter(f)"
+          >
+            {{ f.name }}
+          </button>
+          <button :aria-label="$gettext('Delete filter') + ' ' + f.name" @click="removeFilter(f)">
+            ×
+          </button>
+        </div>
+      </div>
+      <form class="ext:mb-4 ext:flex ext:flex-col ext:gap-1" @submit.prevent="addFilter">
+        <input
+          v-model="filterName"
+          class="ext:border ext:px-2"
+          :placeholder="$gettext('Filter name')"
+        />
+        <input
+          v-model="filterQuery"
+          class="ext:border ext:px-2"
+          :placeholder="$gettext('Filter query, e.g. p1 | overdue')"
+        />
+        <button type="submit">{{ $gettext('Add filter') }}</button>
+      </form>
       <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Projects') }}</h2>
       <ul>
         <li
@@ -47,10 +75,42 @@
           </button>
         </li>
       </ul>
+      <form class="ext:mt-2" @submit.prevent="addProject">
+        <input
+          v-model="newProject"
+          class="ext:w-full ext:border ext:px-2"
+          :placeholder="$gettext('New project')"
+        />
+      </form>
       <label class="ext:mt-4 ext:flex ext:items-center ext:gap-2 ext:text-sm">
         <input v-model="showClosed" type="checkbox" />
         {{ $gettext('Show closed projects') }}
       </label>
+      <h2 class="ext:mb-2 ext:mt-4 ext:text-lg ext:font-semibold">{{ $gettext('Templates') }}</h2>
+      <div data-templates class="ext:mb-2 ext:flex ext:flex-col">
+        <div v-for="tpl in templates" :key="tpl.name" class="ext:flex">
+          <button
+            class="ext:flex-1 ext:rounded ext:px-2 ext:py-1 ext:text-left"
+            @click="useTemplate(tpl)"
+          >
+            {{ tpl.name }}
+          </button>
+          <button
+            :aria-label="$gettext('Delete template') + ' ' + tpl.name"
+            @click="removeTemplate(tpl)"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <form class="ext:flex ext:flex-col ext:gap-1" @submit.prevent="saveTemplate">
+        <input
+          v-model="templateName"
+          class="ext:border ext:px-2"
+          :placeholder="$gettext('Template name')"
+        />
+        <button type="submit">{{ $gettext('Save project as template') }}</button>
+      </form>
     </nav>
     <section ref="scroller" class="ext:flex-1 ext:overflow-y-auto ext:p-4">
       <div class="ext:mb-2 ext:flex ext:items-center ext:gap-4">
@@ -61,6 +121,19 @@
           @click="setClosed(current, !current.closed)"
         >
           {{ current.closed ? $gettext('Reopen project') : $gettext('Close project') }}
+        </button>
+      </div>
+      <div class="ext:mb-2 ext:flex ext:gap-2">
+        <button
+          v-for="l in ['list', 'board', 'calendar'] as const"
+          :key="l"
+          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
+          :class="{ 'ext:font-semibold': layout === l }"
+          @click="layout = l"
+        >
+          {{
+            { list: $gettext('List'), board: $gettext('Board'), calendar: $gettext('Calendar') }[l]
+          }}
         </button>
       </div>
       <label
@@ -78,7 +151,47 @@
           :placeholder="$gettext('Add task')"
         />
       </form>
-      <ul>
+      <div v-if="layout === 'board'" class="ext:flex ext:gap-4 ext:overflow-x-auto">
+        <div v-for="col in columns" :key="col.name" class="ext:w-64 ext:shrink-0">
+          <h3 class="ext:mb-2 ext:font-semibold">{{ col.name || $gettext('No section') }}</h3>
+          <ul>
+            <li
+              v-for="t in col.tasks"
+              :key="t.uid"
+              class="ext:flex ext:items-center ext:gap-2 ext:py-1"
+            >
+              <input type="checkbox" :checked="t.completed" @change="toggle(t, $event)" />
+              <span :style="{ color: priorityColor(t.priority) }">{{ t.summary }}</span>
+              <button class="ext:text-sm ext:opacity-70" @click="editCard(t)">
+                {{ $gettext('Edit') }}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div v-else-if="layout === 'calendar'">
+        <div class="ext:mb-2 ext:flex ext:items-center ext:gap-2">
+          <button :aria-label="$gettext('Previous month')" @click="shiftMonth(-1)">‹</button>
+          <strong>{{ monthTitle }}</strong>
+          <button :aria-label="$gettext('Next month')" @click="shiftMonth(1)">›</button>
+        </div>
+        <div class="ext:grid ext:grid-cols-7 ext:gap-1">
+          <div
+            v-for="day in grid.flat()"
+            :key="day.date"
+            :data-date="day.date"
+            class="ext:min-h-16 ext:border ext:p-1 ext:text-sm"
+            :class="{ 'ext:opacity-40': !day.inMonth }"
+          >
+            <div>{{ Number(day.date.slice(8)) }}</div>
+            <div v-for="t in day.tasks" :key="t.uid" class="ext:flex ext:items-center ext:gap-1">
+              <input type="checkbox" :checked="t.completed" @change="toggle(t, $event)" />
+              <button class="ext:text-left" @click="editCard(t)">{{ t.summary }}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul v-else>
         <li
           v-for="{ task, depth } in rows"
           :key="task.uid"
@@ -201,17 +314,22 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { useAuthService, useMessages, useRequest, useRouter } from '@opencloud-eu/web-pkg'
 import { useGettext } from 'vue3-gettext'
 import {
   PROPFIND_PROJECTS,
   REPORT_TASKS,
+  boardColumns,
   complete,
   dueView,
+  fromTemplate,
   homeHref,
+  monthGrid,
   nest,
+  newProjectBody,
   newTaskIcs,
+  parseFilter,
   parseProjects,
   parseTasks,
   projectClosedBody,
@@ -225,8 +343,10 @@ import {
   setLabels,
   setOrder,
   setParent,
+  toTemplate,
   type Project,
-  type Task
+  type Task,
+  type Template
 } from '../caldav'
 
 const { makeRequest: send } = useRequest()
@@ -246,10 +366,35 @@ const editor = ref<{
   project: string
   subtask: string
 }>()
-const view = ref<'project' | 'today' | 'upcoming' | 'search'>('project')
+const view = ref<'project' | 'today' | 'upcoming' | 'search' | 'filter'>('project')
 const query = ref('')
 const allTasks = ref<Task[]>([])
 const dirOf = (href: string) => href.replace(/[^/]+$/, '')
+
+// Saved filters, templates and the layout stay in this browser (localStorage), not in CalDAV.
+// shortcut: per device, so a filter saved on the laptop is not on the phone; move to a synced store if that hurts
+function stored<T>(key: string, init: T): Ref<T> {
+  const k = `opencloud-tasks:${key}`
+  let v = init
+  try {
+    const raw = localStorage.getItem(k)
+    if (raw) v = JSON.parse(raw)
+  } catch {
+    // a corrupt entry is replaced by the default
+  }
+  const r = ref(v) as Ref<T>
+  watch(r, (n) => localStorage.setItem(k, JSON.stringify(n)), { deep: true })
+  return r
+}
+const filters = stored<{ name: string; query: string }[]>('filters', [])
+const templates = stored<Template[]>('templates', [])
+const layout = stored<'list' | 'board' | 'calendar'>('layout', 'list')
+const activeFilter = ref<{ name: string; query: string }>()
+const filterName = ref('')
+const filterQuery = ref('')
+const templateName = ref('')
+const newProject = ref('')
+const cal = ref({ year: new Date().getFullYear(), month: new Date().getMonth() })
 const inputValue = (e: Event) => (e.target as HTMLInputElement).value
 const router = useRouter()
 
@@ -322,19 +467,48 @@ const visibleProjects = computed(() =>
 const rows = computed(() => {
   if (view.value === 'project')
     return nest(showCompleted.value ? tasks.value : tasks.value.filter((t) => !t.completed))
+  const f =
+    view.value === 'filter' ? parseFilter(activeFilter.value!.query, filterCtx()) : undefined
   const list =
     view.value === 'search'
       ? searchTasks(allTasks.value, query.value)
-      : dueView(allTasks.value, view.value)
+      : view.value === 'filter'
+        ? allTasks.value
+            .filter((t) => !t.completed && f?.(t))
+            .sort(
+              (a, b) =>
+                (a.due || '9999').localeCompare(b.due || '9999') ||
+                (a.priority || 10) - (b.priority || 10)
+            )
+        : dueView(allTasks.value, view.value)
   return list.map((task) => ({ task, depth: 0 }))
 })
+const filterCtx = () => ({ now: new Date(), project: projectName })
+const shown = computed(() => rows.value.map((r) => r.task))
+const columns = computed(() => boardColumns(shown.value))
+const grid = computed(() => monthGrid(cal.value.year, cal.value.month, shown.value))
+const monthTitle = computed(() =>
+  new Date(cal.value.year, cal.value.month).toLocaleString(undefined, {
+    month: 'long',
+    year: 'numeric'
+  })
+)
+function shiftMonth(n: number) {
+  const d = new Date(cal.value.year, cal.value.month + n)
+  cal.value = { year: d.getFullYear(), month: d.getMonth() }
+}
+function editCard(task: Task) {
+  layout.value = 'list'
+  openEditor(task)
+}
 const title = computed(
   () =>
     ({
       project: current.value?.name,
       today: $gettext('Today'),
       upcoming: $gettext('Upcoming'),
-      search: $gettext('Search results')
+      search: $gettext('Search results'),
+      filter: activeFilter.value?.name
     })[view.value]
 )
 const projectName = (t: Task) => projects.value.find((p) => t.href.startsWith(p.href))?.name ?? ''
@@ -400,6 +574,82 @@ async function showView(v: 'today' | 'upcoming') {
   view.value = v
   query.value = ''
   await loadAll()
+}
+
+async function showFilter(f: { name: string; query: string }) {
+  activeFilter.value = f
+  view.value = 'filter'
+  query.value = ''
+  await loadAll()
+}
+
+function addFilter() {
+  const name = filterName.value.trim()
+  const q = filterQuery.value.trim()
+  if (!name || !q) return
+  if (!parseFilter(q, filterCtx())) {
+    error.value = $gettext('Invalid filter query')
+    return
+  }
+  error.value = ''
+  filters.value = [...filters.value.filter((f) => f.name !== name), { name, query: q }]
+  filterName.value = filterQuery.value = ''
+}
+
+async function removeFilter(f: { name: string; query: string }) {
+  filters.value = filters.value.filter((x) => x.name !== f.name)
+  if (view.value === 'filter' && activeFilter.value?.name === f.name && current.value)
+    await select(current.value)
+}
+
+async function createProject(name: string): Promise<Project | undefined> {
+  const href = `${home}${crypto.randomUUID()}/`
+  const ok = await run(async () => {
+    const order = Math.max(0, ...projects.value.map((p) => p.order)) + 1
+    await makeRequest('MKCOL' as Args[0], origin + href, {
+      data: newProjectBody(name, order),
+      headers: xml
+    })
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    return true
+  })
+  return ok ? projects.value.find((p) => p.href === href) : undefined
+}
+
+async function addProject() {
+  const name = newProject.value.trim()
+  if (!name) return
+  const p = await createProject(name)
+  if (!p) return
+  newProject.value = ''
+  await select(p)
+}
+
+function saveTemplate() {
+  const name = templateName.value.trim()
+  if (!name || view.value !== 'project') return
+  templates.value = [
+    ...templates.value.filter((t) => t.name !== name),
+    toTemplate(name, tasks.value)
+  ]
+  templateName.value = ''
+}
+
+const removeTemplate = (tpl: Template) => {
+  templates.value = templates.value.filter((t) => t.name !== tpl.name)
+}
+
+async function useTemplate(tpl: Template) {
+  const p = await createProject(tpl.name)
+  if (!p) return
+  await run(async () => {
+    for (const { uid, ics } of fromTemplate(tpl))
+      await makeRequest('PUT', `${origin}${p.href}${uid}.ics`, {
+        data: ics,
+        headers: { 'Content-Type': 'text/calendar' }
+      })
+  })
+  await select(p)
 }
 
 async function onSearch() {

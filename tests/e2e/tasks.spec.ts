@@ -30,9 +30,9 @@ test('adds a task and it survives a reload', async ({ page }) => {
 test('completing a task hides it and keeps it completed after reload', async ({ page }) => {
   await openTasks(page)
   await page.locator('li', { hasText: 'Call the plumber' }).locator('input[type=checkbox]').check()
-  await expect(page.getByText('Call the plumber')).toBeHidden()
+  await expect(page.locator('main').getByText('Call the plumber')).toBeHidden()
   await page.reload()
-  await expect(page.getByText('Call the plumber')).toBeHidden()
+  await expect(page.locator('main').getByText('Call the plumber')).toBeHidden()
 })
 
 // defaultBrowserType can't be set inside a describe group
@@ -101,6 +101,31 @@ test('a 401 on save renews the login and retries, so the task is still saved', a
   await page.reload()
   await expect(rowsOf(page).filter({ hasText: 'Call the plumber' })).toHaveCount(0)
   expect(rejected).toBeGreaterThan(1)
+})
+
+test('undo in the toast brings a completed task back', async ({ page }) => {
+  await openTasks(page)
+  const row = rowsOf(page).filter({ hasText: 'Call the plumber' })
+  await row.locator('input[type=checkbox]').click()
+  await expect(row).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('input[type=checkbox]')).not.toBeChecked()
+  await page.reload()
+  await expect(rowsOf(page).filter({ hasText: 'Call the plumber' })).toHaveCount(1)
+})
+
+test('show completed lists finished tasks and a tick reopens them', async ({ page }) => {
+  await openTasks(page)
+  await rowsOf(page).filter({ hasText: 'Call the plumber' }).locator('input[type=checkbox]').click()
+  await expect(rowsOf(page).filter({ hasText: 'Call the plumber' })).toHaveCount(0)
+  await page.getByLabel('Show completed').check()
+  const row = rowsOf(page).filter({ hasText: 'Call the plumber' })
+  await expect(row.locator('input[type=checkbox]')).toBeChecked()
+  await row.locator('input[type=checkbox]').click()
+  await expect(row.locator('input[type=checkbox]')).not.toBeChecked()
+  await page.getByLabel('Show completed').uncheck()
+  await expect(row).toHaveCount(1)
 })
 
 test.describe('on a phone', () => {

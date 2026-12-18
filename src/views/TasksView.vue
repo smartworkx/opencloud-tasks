@@ -31,7 +31,11 @@
       </ul>
     </nav>
     <section ref="scroller" class="ext:flex-1 ext:overflow-y-auto ext:p-4">
-      <h1 class="ext:mb-4 ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
+      <h1 class="ext:mb-2 ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
+      <label class="ext:mb-4 ext:flex ext:items-center ext:gap-2 ext:text-sm">
+        <input v-model="showCompleted" type="checkbox" />
+        {{ $gettext('Show completed') }}
+      </label>
       <p v-if="error" class="ext:mb-2 ext:text-red-600">{{ error }}</p>
       <form class="ext:mb-4" @submit.prevent="add">
         <input
@@ -60,7 +64,11 @@
             >⠿</span
           >
           <input type="checkbox" :checked="task.completed" @change="toggle(task, $event)" />
-          <span :style="{ color: priorityColor(task.priority) }">{{ task.summary }}</span>
+          <span
+            :class="{ 'ext:line-through ext:opacity-60': task.completed }"
+            :style="{ color: priorityColor(task.priority) }"
+            >{{ task.summary }}</span
+          >
           <span v-if="task.due" class="ext:text-sm ext:opacity-70">{{
             task.due.replace('T', ' ')
           }}</span>
@@ -72,7 +80,8 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue'
-import { useAuthService, useRequest, useRouter } from '@opencloud-eu/web-pkg'
+import { useAuthService, useMessages, useRequest, useRouter } from '@opencloud-eu/web-pkg'
+import { useGettext } from 'vue3-gettext'
 import {
   PROPFIND_PROJECTS,
   REPORT_TASKS,
@@ -92,6 +101,9 @@ import {
 
 const { makeRequest: send } = useRequest()
 const authService = useAuthService()
+const { showMessage } = useMessages()
+const { $gettext } = useGettext()
+const showCompleted = ref(false)
 const router = useRouter()
 
 // On a 401 let OpenCloud renew the login (it logs the user out only if that fails), then retry once.
@@ -155,8 +167,10 @@ function startDrag(id: string, kind: 'task' | 'project') {
   window.addEventListener('pointercancel', end)
 }
 
-// completed tasks are hidden, like Todoist's default view
-const rows = computed(() => nest(tasks.value.filter((t) => !t.completed)))
+// completed tasks are hidden by default, like Todoist
+const rows = computed(() =>
+  nest(showCompleted.value ? tasks.value : tasks.value.filter((t) => !t.completed))
+)
 const priorityColor = (p: number) =>
   ({ 1: '#d1453b', 2: '#eb8909', 3: '#246fe0' })[Math.ceil(p / 3)] ?? ''
 
@@ -199,19 +213,42 @@ async function add() {
   })
 }
 
-async function toggle(task: Task, e: Event) {
-  const box = e.target as HTMLInputElement
-  const ok = await run(async () => {
+function save(task: Task, done: boolean) {
+  return run(async () => {
     // shortcut: no If-Match, last write wins; add etag handling when several clients edit at once
     await makeRequest('PUT', origin + task.href, {
-      data: setDone(task.raw, !task.completed),
+      data: setDone(task.raw, done),
       headers: { 'Content-Type': 'text/calendar' }
     })
     await select(current.value!)
     return true
   })
-  // Vue does not re-render an unchanged `checked`, so put the box back to what the server has
-  if (!ok) box.checked = task.completed
+}
+
+async function toggle(task: Task, e: Event) {
+  const box = e.target as HTMLInputElement
+  const done = !task.completed
+  // Vue does not re-render an unchanged `checked`, so on failure put the box back to what the server has
+  if (!(await save(task, done))) {
+    box.checked = task.completed
+    return
+  }
+  if (done)
+    showMessage({
+      title: $gettext('Task completed'),
+      desc: task.summary,
+      timeout: 10,
+      status: 'passive',
+      actions: [
+        {
+          name: 'undo-complete',
+          icon: { name: 'arrow-go-back' },
+          label: () => $gettext('Undo'),
+          isVisible: () => true,
+          handler: () => void save(task, false)
+        }
+      ]
+    })
 }
 
 async function drop(targetUid: string) {

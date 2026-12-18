@@ -319,6 +319,7 @@ import { useAuthService, useMessages, useRequest, useRouter } from '@opencloud-e
 import { useGettext } from 'vue3-gettext'
 import {
   PROPFIND_PROJECTS,
+  PROPFIND_SETTINGS,
   REPORT_TASKS,
   boardColumns,
   complete,
@@ -331,6 +332,7 @@ import {
   newTaskIcs,
   parseFilter,
   parseProjects,
+  parseSettings,
   parseTasks,
   projectClosedBody,
   projectOrderBody,
@@ -343,6 +345,7 @@ import {
   setLabels,
   setOrder,
   setParent,
+  settingsBody,
   toTemplate,
   type Project,
   type Task,
@@ -371,8 +374,7 @@ const query = ref('')
 const allTasks = ref<Task[]>([])
 const dirOf = (href: string) => href.replace(/[^/]+$/, '')
 
-// Saved filters, templates and the layout stay in this browser (localStorage), not in CalDAV.
-// shortcut: per device, so a filter saved on the laptop is not on the phone; move to a synced store if that hurts
+// The layout is a per-device choice and stays in this browser; filters and templates are synced through CalDAV (see persist).
 function stored<T>(key: string, init: T): Ref<T> {
   const k = `opencloud-tasks:${key}`
   let v = init
@@ -386,8 +388,8 @@ function stored<T>(key: string, init: T): Ref<T> {
   watch(r, (n) => localStorage.setItem(k, JSON.stringify(n)), { deep: true })
   return r
 }
-const filters = stored<{ name: string; query: string }[]>('filters', [])
-const templates = stored<Template[]>('templates', [])
+const filters = ref<{ name: string; query: string }[]>([])
+const templates = ref<Template[]>([])
 const layout = stored<'list' | 'board' | 'calendar'>('layout', 'list')
 const activeFilter = ref<{ name: string; query: string }>()
 const filterName = ref('')
@@ -539,10 +541,10 @@ async function run<T>(fn: () => Promise<T>) {
   }
 }
 
-async function dav(method: string, url: string, body: string) {
+async function dav(method: string, url: string, body: string, depth = '1') {
   const res = await makeRequest(method as Args[0], url, {
     data: body,
-    headers: { Depth: '1', ...xml }
+    headers: { Depth: depth, ...xml }
   })
   return res.data as string
 }
@@ -576,6 +578,23 @@ async function showView(v: 'today' | 'upcoming') {
   await loadAll()
 }
 
+async function loadSettings() {
+  const s = parseSettings(await dav('PROPFIND', origin + home, PROPFIND_SETTINGS, '0'))
+  filters.value = s.filters
+  templates.value = s.templates
+}
+
+// shortcut: the whole value is written each time and the last write wins, fine for one person
+async function persist() {
+  await run(() =>
+    dav(
+      'PROPPATCH',
+      origin + home,
+      settingsBody({ filters: filters.value, templates: templates.value })
+    )
+  )
+}
+
 async function showFilter(f: { name: string; query: string }) {
   activeFilter.value = f
   view.value = 'filter'
@@ -583,7 +602,7 @@ async function showFilter(f: { name: string; query: string }) {
   await loadAll()
 }
 
-function addFilter() {
+async function addFilter() {
   const name = filterName.value.trim()
   const q = filterQuery.value.trim()
   if (!name || !q) return
@@ -594,10 +613,12 @@ function addFilter() {
   error.value = ''
   filters.value = [...filters.value.filter((f) => f.name !== name), { name, query: q }]
   filterName.value = filterQuery.value = ''
+  await persist()
 }
 
 async function removeFilter(f: { name: string; query: string }) {
   filters.value = filters.value.filter((x) => x.name !== f.name)
+  await persist()
   if (view.value === 'filter' && activeFilter.value?.name === f.name && current.value)
     await select(current.value)
 }
@@ -625,7 +646,7 @@ async function addProject() {
   await select(p)
 }
 
-function saveTemplate() {
+async function saveTemplate() {
   const name = templateName.value.trim()
   if (!name || view.value !== 'project') return
   templates.value = [
@@ -633,10 +654,12 @@ function saveTemplate() {
     toTemplate(name, tasks.value)
   ]
   templateName.value = ''
+  await persist()
 }
 
-const removeTemplate = (tpl: Template) => {
+async function removeTemplate(tpl: Template) {
   templates.value = templates.value.filter((t) => t.name !== tpl.name)
+  await persist()
 }
 
 async function useTemplate(tpl: Template) {
@@ -915,6 +938,7 @@ async function setClosed(project: Project, closed: boolean) {
 onMounted(() =>
   run(async () => {
     home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
+    await loadSettings() // before the projects, so a filter added right away is not overwritten by a late load
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
     if (visibleProjects.value.length) await select(visibleProjects.value[0])
   })

@@ -548,9 +548,46 @@ export function fromTemplate(tpl: Template, now = new Date()): { uid: string; ic
   }))
 }
 
+const xmlEscape = (v: string) =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+export interface Settings {
+  filters: { name: string; query: string }[]
+  templates: Template[]
+}
+
+// Saved filters and templates live in one custom property on the calendar home, so every device sees them.
+export const PROPFIND_SETTINGS =
+  '<propfind xmlns="DAV:" xmlns:t="urn:opencloud-tasks"><prop><t:settings/></prop></propfind>'
+
+export const settingsBody = (s: Settings) =>
+  '<d:propertyupdate xmlns:d="DAV:" xmlns:t="urn:opencloud-tasks"><d:set><d:prop>' +
+  `<t:settings>${xmlEscape(JSON.stringify(s))}</t:settings></d:prop></d:set></d:propertyupdate>`
+
+/** Whatever is stored, as far as it is usable; anything else reads as empty. */
+export function parseSettings(xml: string): Settings {
+  let v: { filters?: unknown; templates?: unknown } | null = null
+  try {
+    const r = responses(xml)[0]
+    v = r ? JSON.parse(text(r, 'settings')) : null
+  } catch {
+    // nothing usable stored yet
+  }
+  const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : [])
+  const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+  return {
+    filters: list(v?.filters)
+      .filter((f) => obj(f) && typeof f.name === 'string' && typeof f.query === 'string')
+      .map((f) => ({ name: (f as { name: string }).name, query: (f as { query: string }).query })),
+    templates: list(v?.templates).filter(
+      (t): t is Template => obj(t) && typeof t.name === 'string' && Array.isArray(t.tasks)
+    )
+  }
+}
+
 export const newProjectBody = (name: string, order: number) =>
   '<mkcol xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><set><prop>' +
   '<resourcetype><collection/><c:calendar/></resourcetype>' +
-  `<displayname>${name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</displayname>` +
+  `<displayname>${xmlEscape(name)}</displayname>` +
   '<c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>' +
   `<a:calendar-order>${order}</a:calendar-order></prop></set></mkcol>`

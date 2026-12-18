@@ -16,6 +16,9 @@ import {
   toTemplate,
   fromTemplate,
   newProjectBody,
+  parseSettings,
+  settingsBody,
+  PROPFIND_SETTINGS,
   setFields,
   setOrder,
   nest,
@@ -446,5 +449,47 @@ describe('templates and new projects', () => {
     expect(body).toContain('Fish &amp; &lt;chips&gt;')
     expect(body).toContain('name="VTODO"')
     expect(body).toContain('>3<')
+  })
+})
+
+describe('synced settings', () => {
+  // what Radicale returns for a PROPFIND on the home: the PROPPATCH value comes back XML-escaped
+  const reply = (value: string) =>
+    `<multistatus xmlns="DAV:" xmlns:t="urn:opencloud-tasks"><response><href>/caldav/u/</href><propstat><prop><t:settings>${value}</t:settings></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const tpl = {
+    name: 'Chores',
+    tasks: [{ summary: 'A & B', description: '', priority: 1, labels: ['x'], parent: -1 }]
+  }
+  const settings = { filters: [{ name: 'Late <urgent>', query: 'p1 & overdue' }], templates: [tpl] }
+
+  it('writes the settings as escaped JSON in our namespace and reads them back', () => {
+    const body = settingsBody(settings)
+    expect(body).toContain('urn:opencloud-tasks')
+    expect(body).not.toContain('<urgent>')
+    const value = body.match(/<t:settings>(.*)<\/t:settings>/s)![1]
+    expect(parseSettings(reply(value))).toEqual(settings)
+  })
+  it('asks for the property', () => {
+    expect(PROPFIND_SETTINGS).toContain('<t:settings/>')
+  })
+  it.each([
+    ['nothing stored', ''],
+    ['not JSON', esc('{oops')],
+    ['wrong shape', esc('{"filters":"x","templates":3}')]
+  ])('falls back to empty when %s', (_n, value) => {
+    expect(parseSettings(reply(value))).toEqual({ filters: [], templates: [] })
+  })
+  it('drops entries that are not filters or templates', () => {
+    const bad = esc(
+      JSON.stringify({
+        filters: [{ name: 'ok', query: 'p1' }, { name: 1 }, 5],
+        templates: [tpl, { name: 'no tasks' }]
+      })
+    )
+    expect(parseSettings(reply(bad))).toEqual({
+      filters: [{ name: 'ok', query: 'p1' }],
+      templates: [tpl]
+    })
   })
 })

@@ -50,6 +50,12 @@ export async function seed() {
     ).text()
   ).match(/<[^>]*href>(\/caldav\/[^/<]+\/)</)[1]
   const cal = `${home}def-calendar/`
+  await dav(
+    'PROPPATCH',
+    home,
+    '<propertyupdate xmlns="DAV:" xmlns:t="urn:opencloud-tasks"><remove><prop><t:settings/></prop></remove></propertyupdate>',
+    { 'Content-Type': 'application/xml' }
+  )
   // projects created by earlier test runs
   const homeList = await (
     await dav('PROPFIND', home, '<propfind xmlns="DAV:"><prop/></propfind>', { Depth: '1' })

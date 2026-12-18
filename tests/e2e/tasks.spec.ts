@@ -377,6 +377,39 @@ test('saves a project as a template and creates a project from it', async ({ pag
   await expect(page.locator('nav li').getByRole('button', { name: 'Chores' })).toBeVisible()
 })
 
+test('filters and templates follow you to another device, the layout does not', async ({
+  page,
+  browser
+}) => {
+  await openTasks(page)
+  await page.getByPlaceholder('Filter name').fill('Synced one')
+  await page.getByPlaceholder('Filter query').fill('p1')
+  await page.getByRole('button', { name: 'Add filter' }).click()
+  await navButton(page, 'Errands').click()
+  await page.getByPlaceholder('Template name').fill('Shared')
+  await page.getByRole('button', { name: 'Save project as template' }).click()
+  await expect(
+    page.locator('[data-templates]').getByRole('button', { name: 'Shared', exact: true })
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await expect(page.locator('h3').first()).toBeVisible()
+
+  // a second browser profile: no local storage, same login
+  const other = await browser.newContext({
+    storageState: 'tests/e2e/.auth.json',
+    baseURL: 'https://localhost:9200',
+    ignoreHTTPSErrors: true
+  })
+  const page2 = await other.newPage()
+  await openTasks(page2)
+  await expect(navButton(page2, 'Synced one')).toBeVisible()
+  await expect(
+    page2.locator('[data-templates]').getByRole('button', { name: 'Shared', exact: true })
+  ).toBeVisible()
+  await expect(page2.locator('h3')).toHaveCount(0)
+  await other.close()
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

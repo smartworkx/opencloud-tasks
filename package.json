@@ -14,7 +14,15 @@
     "lint": "eslint '{src,tests}/**/*.{js,ts,vue}' --color",
     "format:check": "prettier . --check",
     "format:write": "prettier . --write",
-    "test:unit": "NODE_OPTIONS=--unhandled-rejections=throw vitest"
+    "test:unit": "NODE_OPTIONS=--unhandled-rejections=throw vitest",
+    "dev:up": "docker compose up -d --wait && node scripts/seed.mjs",
+    "dev:down": "docker compose down",
+    "dev:reset": "docker compose down -v && pnpm dev:up",
+    "dev": "pnpm dev:up && pnpm build:w",
+    "seed": "node scripts/seed.mjs",
+    "test:e2e": "pnpm build && playwright test",
+    "test": "pnpm test:unit --run && pnpm test:e2e",
+    "test:e2e:headed": "pnpm build && HEADED=1 playwright test"
   },
   "devDependencies": {
     "@opencloud-eu/design-system": "^9.0.0",
@@ -25,6 +33,7 @@
     "@opencloud-eu/web-client": "^9.0.0",
     "@opencloud-eu/web-pkg": "^9.0.0",
     "@opencloud-eu/web-test-helpers": "^9.0.0",
+    "@playwright/test": "^1.66.0",
     "@vue/test-utils": "^2.4.6",
     "eslint": "^10.0.0",
     "happy-dom": "^21.0.0",

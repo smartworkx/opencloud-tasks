@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 10,
+  "minimumReleaseAge": "7 days",
+  "postUpdateOptions": ["pnpmDedupe"],
+  "lockFileMaintenance": { "enabled": true },
+  "packageRules": [
+    {
+      "description": "Minor and patch updates in one PR, automerged when CI is green",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "non-major",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "OpenCloud web packages track the OpenCloud server, never automerge",
+      "matchPackageNames": ["@opencloud-eu/**"],
+      "groupName": "opencloud-web",
+      "groupSlug": "opencloud-web",
+      "automerge": false
+    },
+    {
+      "description": "Toolchain in its own PR",
+      "matchPackageNames": ["node", "pnpm", "typescript"],
+      "groupName": "toolchain",
+      "groupSlug": "toolchain",
+      "automerge": false
+    },
+    {
+      "description": "GitHub Actions in one PR",
+      "matchManagers": ["github-actions"],
+      "groupName": "github-actions",
+      "groupSlug": "github-actions",
+      "automerge": false
+    }
+  ]
+}

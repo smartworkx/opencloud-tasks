@@ -16,3 +16,7 @@ dist
 # dev setup
 docker-compose.override.yml
 src/config.json
+
+tests/e2e/.auth.json
+test-results
+playwright-report

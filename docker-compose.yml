@@ -1,23 +1,34 @@
+# Local OpenCloud (built-in IDP) + Radicale for developing and testing the extension.
+# Login: admin / admin. Browse https://localhost:9200 (self-signed certificate).
 services:
   opencloud:
     image: ${OC_IMAGE:-opencloudeu/opencloud-rolling:latest}
     entrypoint: /bin/sh
     command: ['-c', 'opencloud init || true && opencloud server']
-    extra_hosts:
-      - host.docker.internal:host-gateway
     environment:
-      OC_URL: https://host.docker.internal:9200
+      OC_URL: https://localhost:9200
       OC_INSECURE: true
       OC_LOG_LEVEL: error
       IDM_ADMIN_PASSWORD: admin
-      IDM_CREATE_DEMO_USERS: true
-      PROXY_ENABLE_BASIC_AUTH: true
+      PROXY_ENABLE_BASIC_AUTH: true # only for the seed script, never in production
       WEB_ASSET_APPS_PATH: /web/apps
     ports:
       - '9200:9200'
     volumes:
       - opencloud-config:/etc/opencloud
+      - ./dev/proxy.yaml:/etc/opencloud/proxy.yaml
       - ./dist:/web/apps/tasks
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --no-check-certificate -O /dev/null https://localhost:9200/ || exit 1']
+      interval: 3s
+      retries: 40
+  radicale:
+    image: opencloudeu/radicale:latest
+    user: '1000:1000'
+    volumes:
+      - ./dev/radicale.conf:/etc/radicale/config
+      - radicale-data:/var/lib/radicale
 
 volumes:
   opencloud-config:
+  radicale-data:

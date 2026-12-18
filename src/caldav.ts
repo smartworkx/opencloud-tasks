@@ -14,6 +14,8 @@ export interface Task {
   priority: number // iCal: 1 high ... 9 low, 0 none
   completed: boolean
   parent: string // parent uid, '' for top level
+  labels: string[] // CATEGORIES; the import stores Todoist sections here too
+  rrule: string // RRULE value, '' when the task does not repeat
   order: number
   raw: string // kept so edits do not drop properties we do not know (RRULE, X-*)
 }
@@ -34,6 +36,12 @@ function isoDue(v: string): string {
   return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}` : `${m[1]}-${m[2]}-${m[3]}`
 }
 
+// only PARENT relations count (RELTYPE defaults to PARENT); a SIBLING or CHILD line is not the parent
+function parentOf(raw: string): string {
+  const m = unfold(raw).match(/^RELATED-TO(?:;RELTYPE=PARENT)?:(.*)$/im)
+  return m ? m[1].trim() : ''
+}
+
 export function parseTask(href: string, raw: string): Task {
   return {
     href,
@@ -44,7 +52,12 @@ export function parseTask(href: string, raw: string): Task {
     due: isoDue(prop(raw, 'DUE')),
     priority: Number(prop(raw, 'PRIORITY')) || 0,
     completed: /^(COMPLETED|CANCELLED)$/i.test(prop(raw, 'STATUS')),
-    parent: prop(raw, 'RELATED-TO'),
+    parent: parentOf(raw),
+    labels: prop(raw, 'CATEGORIES')
+      .split(',')
+      .map((l) => unescape(l.trim()))
+      .filter(Boolean),
+    rrule: prop(raw, 'RRULE'),
     order: Number(prop(raw, 'X-APPLE-SORT-ORDER')) || 0
   }
 }
@@ -96,7 +109,13 @@ const stamp = (d: Date) =>
     .replace(/[-:]/g, '')
     .replace(/\.\d+Z$/, 'Z')
 
-export function newTaskIcs(uid: string, summary: string, order: number, now = new Date()): string {
+export function newTaskIcs(
+  uid: string,
+  summary: string,
+  order: number,
+  now = new Date(),
+  parent = ''
+): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -107,6 +126,7 @@ export function newTaskIcs(uid: string, summary: string, order: number, now = ne
     `CREATED:${stamp(now)}`,
     `SUMMARY:${escape(summary)}`,
     `X-APPLE-SORT-ORDER:${order}`,
+    ...(parent ? [`RELATED-TO;RELTYPE=PARENT:${parent}`] : []),
     'STATUS:NEEDS-ACTION',
     'END:VTODO',
     'END:VCALENDAR',
@@ -254,5 +274,114 @@ export function homeHref(xml: string, self: string): string {
     responses(xml)
       .map((r) => text(r, 'href'))
       .find((h) => h !== self) ?? ''
+  )
+}
+
+/** Set (or with '' remove) the parent task; other RELATED-TO relations stay. */
+export function setParent(raw: string, parent: string): string {
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !/^RELATED-TO(;RELTYPE=PARENT)?:/i.test(l))
+  if (parent)
+    lines.splice(
+      lines.findIndex((l) => /^END:VTODO/i.test(l)),
+      0,
+      `RELATED-TO;RELTYPE=PARENT:${parent}`
+    )
+  return lines.join('\r\n') + '\r\n'
+}
+
+export function setLabels(raw: string, labels: string[]): string {
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !/^CATEGORIES[:;]/i.test(l))
+  if (labels.length)
+    lines.splice(
+      lines.findIndex((l) => /^END:VTODO/i.test(l)),
+      0,
+      `CATEGORIES:${labels.map(escape).join(',')}`
+    )
+  return lines.join('\r\n') + '\r\n'
+}
+
+const ymd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+
+// shortcut: DAILY/WEEKLY(BYDAY)/MONTHLY(BYMONTHDAY)/YEARLY with INTERVAL only (what the import writes), no COUNT/UNTIL/BYSETPOS
+function step(date: Date, rule: Record<string, string>): Date | undefined {
+  const n = Number(rule.INTERVAL) || 1
+  const d = new Date(date)
+  if (rule.FREQ === 'DAILY') d.setDate(d.getDate() + n)
+  else if (rule.FREQ === 'WEEKLY') {
+    const days = (rule.BYDAY ?? '')
+      .split(',')
+      .map((x) => DAYS.indexOf(x.slice(-2)))
+      .filter((x) => x >= 0)
+      .sort()
+    const next = days.find((x) => x > d.getDay())
+    if (!days.length) d.setDate(d.getDate() + 7 * n)
+    else if (next !== undefined) d.setDate(d.getDate() + next - d.getDay())
+    else d.setDate(d.getDate() + 7 * n - d.getDay() + days[0])
+  } else if (rule.FREQ === 'MONTHLY') {
+    const day = Number(rule.BYMONTHDAY) || d.getDate()
+    d.setDate(1)
+    // a fixed day later in the current month is the next occurrence
+    if (!rule.BYMONTHDAY || day <= date.getDate()) d.setMonth(d.getMonth() + n)
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+  } else if (rule.FREQ === 'YEARLY') {
+    const day = d.getDate()
+    d.setDate(1)
+    d.setFullYear(d.getFullYear() + n)
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+  } else return undefined
+  return d
+}
+
+/** The first occurrence of `rrule` after `due` that lies after today, in `due`'s format; '' if the rule is not supported. */
+export function nextDue(due: string, rrule: string, now = new Date()): string {
+  const rule = Object.fromEntries(rrule.split(';').map((kv) => kv.split('=')))
+  const [date, time] = due.split('T')
+  let d = new Date(`${date}T00:00:00`)
+  let next = step(d, rule)
+  for (let i = 0; next && ymd(next) <= ymd(now) && i < 1000; i++) next = step((d = next), rule)
+  return next ? ymd(next) + (time ? `T${time}` : '') : ''
+}
+
+/** Tick a task. A repeating task with a due date moves to its next date and stays open. */
+export function complete(raw: string, now = new Date()): { raw: string; rescheduled: boolean } {
+  const t = parseTask('', raw)
+  const next = t.rrule && t.due ? nextDue(t.due, t.rrule, now) : ''
+  if (!next) return { raw: setDone(raw, true), rescheduled: false }
+  const out = unfold(raw)
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(DUE[^:]*:)(.*)$/i)
+      if (!m) return l
+      const [d, tm] = next.split('T')
+      const z = m[2].endsWith('Z') ? 'Z' : ''
+      return m[1] + d.replace(/-/g, '') + (tm ? `T${tm.replace(':', '')}00${z}` : '')
+    })
+  return { raw: out.join('\r\n') + '\r\n', rescheduled: true }
+}
+
+const open = (tasks: Task[]) => tasks.filter((t) => !t.completed)
+
+/** Overdue and due today ('today'), or due after today ('upcoming'), by date then priority. */
+export function dueView(tasks: Task[], kind: 'today' | 'upcoming', now = new Date()): Task[] {
+  const today = ymd(now)
+  return open(tasks)
+    .filter(
+      (t) => t.due && (kind === 'today' ? t.due.slice(0, 10) <= today : t.due.slice(0, 10) > today)
+    )
+    .sort((a, b) => a.due.localeCompare(b.due) || (a.priority || 10) - (b.priority || 10))
+}
+
+export function searchTasks(tasks: Task[], q: string): Task[] {
+  const needle = q.trim().toLowerCase()
+  if (!needle) return []
+  return open(tasks).filter((t) =>
+    [t.summary, t.description, ...t.labels].some((f) => f.toLowerCase().includes(needle))
   )
 }

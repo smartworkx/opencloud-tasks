@@ -32,6 +32,17 @@ export const TASKS = [
   ])
 ]
 
+// in the Errands project: far-future dates so the tests do not depend on today
+export const ERRANDS = [
+  ics('seed-e1', 'Pay rent', [
+    'X-APPLE-SORT-ORDER:1',
+    'DUE;VALUE=DATE:20990115',
+    'RRULE:FREQ=MONTHLY'
+  ]),
+  ics('seed-e2', 'Renew passport', ['X-APPLE-SORT-ORDER:2', 'DUE;VALUE=DATE:20200101']),
+  ics('seed-e3', 'Book far future trip', ['X-APPLE-SORT-ORDER:3', 'DUE;VALUE=DATE:20990601'])
+]
+
 export async function seed() {
   const home = (
     await (
@@ -61,6 +72,17 @@ export async function seed() {
     await dav('PROPFIND', cal, '<propfind xmlns="DAV:"><prop/></propfind>', { Depth: '1' })
   ).text()
   for (const [, href] of list.matchAll(/<[^>]*href>([^<]*\.ics)</g)) await dav('DELETE', href)
+  const errands = `${home}errands/`
+  const eList = await (
+    await dav('PROPFIND', errands, '<propfind xmlns="DAV:"><prop/></propfind>', { Depth: '1' })
+  ).text()
+  for (const [, href] of eList.matchAll(/<[^>]*href>([^<]*\.ics)</g)) await dav('DELETE', href)
+  for (const [i, body] of ERRANDS.entries()) {
+    const res = await dav('PUT', `${errands}seed-e${i + 1}.ics`, body, {
+      'Content-Type': 'text/calendar'
+    })
+    if (res.status !== 201) throw new Error(`seed errands PUT ${i + 1} failed: ${res.status}`)
+  }
   for (const [i, body] of TASKS.entries()) {
     const res = await dav('PUT', `${cal}seed-${i + 1}.ics`, body, {
       'Content-Type': 'text/calendar'

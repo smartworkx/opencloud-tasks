@@ -4,6 +4,12 @@ import {
   projectOrderBody,
   projectClosedBody,
   setDue,
+  setParent,
+  setLabels,
+  nextDue,
+  complete,
+  dueView,
+  searchTasks,
   setFields,
   setOrder,
   nest,
@@ -225,5 +231,103 @@ describe('setFields', () => {
   })
   it('removes the notes when empty', () => {
     expect(setFields(raw, { description: '' })).not.toContain('DESCRIPTION')
+  })
+})
+
+const vtodo = (lines: string[]) =>
+  `BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:u\r\nSUMMARY:T\r\n${lines.map((l) => l + '\r\n').join('')}END:VTODO\r\nEND:VCALENDAR\r\n`
+
+describe('subtasks', () => {
+  it('creates a task under a parent', () => {
+    const t = parseTask('/x.ics', newTaskIcs('c1', 'Child', 3, new Date(), 'p1'))
+    expect(t.parent).toBe('p1')
+  })
+  it('sets, changes and removes the parent and keeps other relations', () => {
+    const raw = vtodo(['RELATED-TO;RELTYPE=PARENT:a', 'RELATED-TO;RELTYPE=SIBLING:s'])
+    expect(parseTask('/x', setParent(raw, 'b')).parent).toBe('b')
+    const none = setParent(raw, '')
+    expect(none).not.toContain('PARENT')
+    expect(none).toContain('RELTYPE=SIBLING:s')
+  })
+})
+
+describe('labels', () => {
+  it('reads and writes CATEGORIES', () => {
+    expect(parseTask('/x', vtodo(['CATEGORIES:home,urgent'])).labels).toEqual(['home', 'urgent'])
+    const out = setLabels(vtodo(['CATEGORIES:old']), ['a', 'b'])
+    expect(parseTask('/x', out).labels).toEqual(['a', 'b'])
+    expect(setLabels(out, [])).not.toContain('CATEGORIES')
+  })
+})
+
+describe('nextDue', () => {
+  const now = new Date(2026, 11, 18, 12) // 18 Dec 2026, local time
+  it.each([
+    ['2099-01-15', 'FREQ=DAILY', '2099-01-16'],
+    ['2099-01-15', 'FREQ=WEEKLY;INTERVAL=2', '2099-01-29'],
+    ['2099-01-31', 'FREQ=MONTHLY', '2099-02-28'],
+    ['2099-01-15', 'FREQ=MONTHLY;BYMONTHDAY=25', '2099-01-25'],
+    ['2099-01-25', 'FREQ=MONTHLY;BYMONTHDAY=25', '2099-02-25'],
+    ['2099-01-15', 'FREQ=YEARLY', '2100-01-15'],
+    ['2099-01-15T09:30', 'FREQ=DAILY', '2099-01-16T09:30'],
+    ['2099-01-05', 'FREQ=WEEKLY;BYDAY=MO,TH', '2099-01-08'] // 5 Jan 2099 is a Monday
+  ])('%s %s -> %s', (due, rule, want) => {
+    expect(nextDue(due, rule, now)).toBe(want)
+  })
+  it('skips occurrences that are already in the past', () => {
+    expect(nextDue('2026-10-15', 'FREQ=MONTHLY', now)).toBe('2027-01-15')
+  })
+  it('gives up on rules it does not know', () => {
+    expect(nextDue('2099-01-15', 'FREQ=HOURLY', now)).toBe('')
+  })
+})
+
+describe('complete', () => {
+  const now = new Date(2026, 11, 18, 12)
+  it('moves a repeating task to the next date and keeps it open, keeping the time zone', () => {
+    const raw = vtodo(['DUE;TZID=Europe/Amsterdam:20990115T093000', 'RRULE:FREQ=MONTHLY'])
+    const r = complete(raw, now)
+    expect(r.rescheduled).toBe(true)
+    expect(r.raw).toContain('DUE;TZID=Europe/Amsterdam:20990215T093000')
+    expect(parseTask('/x', r.raw).completed).toBe(false)
+  })
+  it('completes a plain task', () => {
+    const r = complete(vtodo(['DUE;VALUE=DATE:20990115']), now)
+    expect(r.rescheduled).toBe(false)
+    expect(parseTask('/x', r.raw).completed).toBe(true)
+  })
+  it('completes a repeating task without a due date', () => {
+    expect(complete(vtodo(['RRULE:FREQ=DAILY']), now).rescheduled).toBe(false)
+  })
+})
+
+describe('views', () => {
+  const now = new Date(2026, 11, 18, 12)
+  const mk = (summary: string, extra: string[] = []) =>
+    parseTask(
+      `/p/${summary}.ics`,
+      vtodo([`X-DUMMY:1`, ...extra]).replace('SUMMARY:T', `SUMMARY:${summary}`)
+    )
+  const tasks = [
+    mk('overdue', ['DUE;VALUE=DATE:20200101']),
+    mk('today', ['DUE;VALUE=DATE:20261218']),
+    mk('soon', ['DUE;VALUE=DATE:20261219']),
+    mk('later', ['DUE;VALUE=DATE:20990101']),
+    mk('nodate'),
+    mk('done', ['DUE;VALUE=DATE:20200101', 'STATUS:COMPLETED']),
+    mk('Pay rent', ['CATEGORIES:home', 'DESCRIPTION:landlord'])
+  ]
+  it('today lists overdue and today, oldest first, without completed', () => {
+    expect(dueView(tasks, 'today', now).map((t) => t.summary)).toEqual(['overdue', 'today'])
+  })
+  it('upcoming lists later dates in date order', () => {
+    expect(dueView(tasks, 'upcoming', now).map((t) => t.summary)).toEqual(['soon', 'later'])
+  })
+  it('search matches title, notes and labels, ignoring case and completed tasks', () => {
+    expect(searchTasks(tasks, 'RENT').map((t) => t.summary)).toEqual(['Pay rent'])
+    expect(searchTasks(tasks, 'landlord')).toHaveLength(1)
+    expect(searchTasks(tasks, 'home')).toHaveLength(1)
+    expect(searchTasks(tasks, 'done')).toHaveLength(0)
+    expect(searchTasks(tasks, ' ')).toHaveLength(0)
   })
 })

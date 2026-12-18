@@ -209,6 +209,87 @@ test('undo in the toast brings a deleted task back, also after reload', async ({
   await expect(row()).toHaveCount(1)
 })
 
+const row = (page: Page, text: string) => rowsOf(page).filter({ hasText: text })
+const edit = (page: Page, text: string) =>
+  row(page, text).getByRole('button', { name: 'Edit' }).click()
+
+test('adds a subtask under a task, kept after reload', async ({ page }) => {
+  await openTasks(page)
+  await edit(page, 'Call the plumber')
+  await page.getByLabel('New subtask').fill('Ask for a quote')
+  await page.getByRole('button', { name: 'Add subtask' }).click()
+  await expect(row(page, 'Ask for a quote')).not.toHaveCSS('padding-left', '0px')
+  await page.reload()
+  await expect(rowsOf(page).nth(4)).toContainText('Ask for a quote')
+  await expect(row(page, 'Ask for a quote')).not.toHaveCSS('padding-left', '0px')
+})
+
+test('moves a task under another parent and back to the top', async ({ page }) => {
+  await openTasks(page)
+  await edit(page, 'Plan holiday')
+  await page.getByLabel('Parent').selectOption({ label: 'Call the plumber' })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(row(page, 'Plan holiday')).not.toHaveCSS('padding-left', '0px')
+  await page.reload()
+  await expect(row(page, 'Plan holiday')).not.toHaveCSS('padding-left', '0px')
+  await edit(page, 'Plan holiday')
+  await page.getByLabel('Parent').selectOption({ label: 'No parent' })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(row(page, 'Plan holiday')).toHaveCSS('padding-left', '0px')
+})
+
+test('moves a task to another project', async ({ page }) => {
+  await openTasks(page)
+  await edit(page, 'Call the plumber')
+  await page.getByLabel(/^Project/).selectOption({ label: 'Errands' })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(row(page, 'Call the plumber')).toHaveCount(0)
+  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await expect(row(page, 'Call the plumber')).toHaveCount(1)
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await expect(row(page, 'Call the plumber')).toHaveCount(1)
+})
+
+test('labels show on the row and can be searched', async ({ page }) => {
+  await openTasks(page)
+  await edit(page, 'Call the plumber')
+  await page.getByLabel('Labels').fill('home, urgent')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(row(page, 'Call the plumber')).toContainText('#urgent')
+  await page.getByPlaceholder('Search tasks').fill('urgent')
+  await expect(rowsOf(page)).toHaveCount(1)
+  await expect(row(page, 'Call the plumber')).toBeVisible()
+})
+
+test('completing a repeating task moves its date and keeps it open', async ({ page }) => {
+  await openTasks(page)
+  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await row(page, 'Pay rent').locator('input[type=checkbox]').check()
+  await expect(row(page, 'Pay rent')).toContainText('2099-02-15')
+  await expect(row(page, 'Pay rent').locator('input[type=checkbox]')).not.toBeChecked()
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await expect(row(page, 'Pay rent')).toContainText('2099-02-15')
+})
+
+test('Today lists overdue tasks and Upcoming later ones, across projects', async ({ page }) => {
+  await openTasks(page)
+  await page.locator('nav').getByRole('button', { name: 'Today' }).click()
+  await expect(row(page, 'Renew passport')).toBeVisible()
+  await expect(row(page, 'Book far future trip')).toHaveCount(0)
+  await page.locator('nav').getByRole('button', { name: 'Upcoming' }).click()
+  await expect(row(page, 'Book far future trip')).toBeVisible()
+  await expect(row(page, 'Renew passport')).toHaveCount(0)
+})
+
+test('search finds tasks in every project', async ({ page }) => {
+  await openTasks(page)
+  await page.getByPlaceholder('Search tasks').fill('passport')
+  await expect(rowsOf(page)).toHaveCount(1)
+  await expect(row(page, 'Renew passport')).toBeVisible()
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

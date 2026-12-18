@@ -76,6 +76,17 @@ test('dragging a project changes the project order and keeps it after reload', a
   await expect(names.nth(1)).toContainText('Personal Calendar')
 })
 
+test('a rejected save shows the error and does not leave the checkbox ticked', async ({ page }) => {
+  await openTasks(page)
+  await page.route('**/caldav/**', (route) =>
+    route.request().method() === 'PUT' ? route.fulfill({ status: 401 }) : route.continue()
+  )
+  const row = rowsOf(page).filter({ hasText: 'Call the plumber' })
+  await row.locator('input[type=checkbox]').click()
+  await expect(page.locator('main')).toContainText('401')
+  await expect(row.locator('input[type=checkbox]')).not.toBeChecked()
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

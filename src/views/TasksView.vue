@@ -59,7 +59,7 @@
             @pointerdown.prevent="startDrag(task.uid, 'task')"
             >⠿</span
           >
-          <input type="checkbox" :checked="task.completed" @change="toggle(task)" />
+          <input type="checkbox" :checked="task.completed" @change="toggle(task, $event)" />
           <span :style="{ color: priorityColor(task.priority) }">{{ task.summary }}</span>
           <span v-if="task.due" class="ext:text-sm ext:opacity-70">{{
             task.due.replace('T', ' ')
@@ -182,15 +182,19 @@ async function add() {
   })
 }
 
-async function toggle(task: Task) {
-  await run(async () => {
+async function toggle(task: Task, e: Event) {
+  const box = e.target as HTMLInputElement
+  const ok = await run(async () => {
     // shortcut: no If-Match, last write wins; add etag handling when several clients edit at once
     await makeRequest('PUT', origin + task.href, {
       data: setDone(task.raw, !task.completed),
       headers: { 'Content-Type': 'text/calendar' }
     })
     await select(current.value!)
+    return true
   })
+  // Vue does not re-render an unchanged `checked`, so put the box back to what the server has
+  if (!ok) box.checked = task.completed
 }
 
 async function drop(targetUid: string) {

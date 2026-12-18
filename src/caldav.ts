@@ -1,0 +1,133 @@
+export interface Project {
+  href: string
+  name: string
+}
+
+export interface Task {
+  href: string
+  uid: string
+  summary: string
+  description: string
+  due: string // ISO date or datetime as stored, '' when none
+  priority: number // iCal: 1 high ... 9 low, 0 none
+  completed: boolean
+  parent: string // parent uid, '' for top level
+  order: number
+  raw: string // kept so edits do not drop properties we do not know (RRULE, X-*)
+}
+
+const unfold = (ics: string) => ics.replace(/\r?\n[ \t]/g, '')
+const unescape = (s: string) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1')
+const escape = (s: string) =>
+  s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')
+
+function prop(ics: string, name: string): string {
+  const m = unfold(ics).match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'mi'))
+  return m ? m[1].trim() : ''
+}
+
+function isoDue(v: string): string {
+  const m = v.match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/)
+  if (!m) return ''
+  return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}` : `${m[1]}-${m[2]}-${m[3]}`
+}
+
+export function parseTask(href: string, raw: string): Task {
+  return {
+    href,
+    raw,
+    uid: prop(raw, 'UID'),
+    summary: unescape(prop(raw, 'SUMMARY')),
+    description: unescape(prop(raw, 'DESCRIPTION')),
+    due: isoDue(prop(raw, 'DUE')),
+    priority: Number(prop(raw, 'PRIORITY')) || 0,
+    completed: /^(COMPLETED|CANCELLED)$/i.test(prop(raw, 'STATUS')),
+    parent: prop(raw, 'RELATED-TO'),
+    order: Number(prop(raw, 'X-APPLE-SORT-ORDER')) || 0
+  }
+}
+
+// shortcut: match by local name, ignoring XML namespaces (happy-dom resolves prefixed ones wrongly), fine while Radicale is the only server
+const local = (e: Element) => e.tagName.split(':').pop()
+const all = (el: Element | Document, name: string) =>
+  Array.from(el.getElementsByTagName('*')).filter((e) => local(e) === name)
+const responses = (xml: string) =>
+  all(new DOMParser().parseFromString(xml, 'application/xml'), 'response')
+const text = (el: Element, tag: string) => all(el, tag)[0]?.textContent ?? ''
+
+export function parseProjects(xml: string): Project[] {
+  return responses(xml)
+    .filter((r) => all(r, 'calendar').length)
+    .map((r) => ({ href: text(r, 'href'), name: text(r, 'displayname') }))
+}
+
+export function parseTasks(xml: string): Task[] {
+  return responses(xml)
+    .map((r) => parseTask(text(r, 'href'), text(r, 'calendar-data')))
+    .filter((t) => t.uid)
+}
+
+/** Open tasks first, subtasks directly under their parent, otherwise Todoist/My-order. */
+export function nest(tasks: Task[]): { task: Task; depth: number }[] {
+  const byOrder = (a: Task, b: Task) => a.order - b.order
+  const uids = new Set(tasks.map((t) => t.uid))
+  const children = (uid: string) => tasks.filter((t) => t.parent === uid).sort(byOrder)
+  const roots = tasks.filter((t) => !t.parent || !uids.has(t.parent)).sort(byOrder)
+  const out: { task: Task; depth: number }[] = []
+  const walk = (t: Task, depth: number) => {
+    out.push({ task: t, depth })
+    children(t.uid).forEach((c) => walk(c, depth + 1))
+  }
+  roots.forEach((t) => walk(t, 0))
+  return out
+}
+
+const stamp = (d: Date) =>
+  d
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d+Z$/, 'Z')
+
+export function newTaskIcs(uid: string, summary: string, order: number, now = new Date()): string {
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//opencloud-tasks//EN',
+    'BEGIN:VTODO',
+    `UID:${uid}`,
+    `DTSTAMP:${stamp(now)}`,
+    `CREATED:${stamp(now)}`,
+    `SUMMARY:${escape(summary)}`,
+    `X-APPLE-SORT-ORDER:${order}`,
+    'STATUS:NEEDS-ACTION',
+    'END:VTODO',
+    'END:VCALENDAR',
+    ''
+  ].join('\r\n')
+}
+
+/** Mark done / not done without touching any other property. */
+export function setDone(raw: string, done: boolean, now = new Date()): string {
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !/^(STATUS|COMPLETED|PERCENT-COMPLETE)[:;]/i.test(l))
+  const i = lines.findIndex((l) => /^END:VTODO/i.test(l))
+  const add = done ? ['STATUS:COMPLETED', `COMPLETED:${stamp(now)}`] : ['STATUS:NEEDS-ACTION']
+  lines.splice(i, 0, ...add)
+  return lines.join('\r\n') + '\r\n'
+}
+
+export const PROPFIND_PROJECTS =
+  '<propfind xmlns="DAV:"><prop><displayname/><resourcetype/></prop></propfind>'
+export const REPORT_TASKS =
+  '<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><c:calendar-data/></d:prop>' +
+  '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>'
+
+/** First collection below `self` in a PROPFIND Depth:1 answer (the user's calendar home). */
+export function homeHref(xml: string, self: string): string {
+  return (
+    responses(xml)
+      .map((r) => text(r, 'href'))
+      .find((h) => h !== self) ?? ''
+  )
+}

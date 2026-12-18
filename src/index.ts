@@ -19,15 +19,15 @@ export default defineWebApplication({
     const routes: RouteRecordRaw[] = [
       {
         path: '/',
-        redirect: `/${appInfo.id}/hello`
+        redirect: `/${appInfo.id}/tasks`
       },
       {
-        path: '/hello',
-        name: 'hello',
-        component: () => import('./views/HelloView.vue'),
+        path: '/tasks',
+        name: 'tasks',
+        component: () => import('./views/TasksView.vue'),
         meta: {
           authContext: 'user',
-          title: $gettext('Hello')
+          title: $gettext('Tasks')
         }
       }
     ]

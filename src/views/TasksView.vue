@@ -1,0 +1,135 @@
+<template>
+  <main class="ext:flex ext:h-full">
+    <nav class="ext:w-64 ext:shrink-0 ext:overflow-y-auto ext:p-4">
+      <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Projects') }}</h2>
+      <ul>
+        <li v-for="p in projects" :key="p.href">
+          <button
+            class="ext:w-full ext:rounded ext:px-2 ext:py-1 ext:text-left"
+            :class="{ 'ext:font-semibold': p.href === current?.href }"
+            @click="select(p)"
+          >
+            {{ p.name }}
+          </button>
+        </li>
+      </ul>
+    </nav>
+    <section class="ext:flex-1 ext:overflow-y-auto ext:p-4">
+      <h1 class="ext:mb-4 ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
+      <p v-if="error" class="ext:mb-2 ext:text-red-600">{{ error }}</p>
+      <form class="ext:mb-4" @submit.prevent="add">
+        <input
+          v-model="newTitle"
+          class="ext:w-full ext:rounded ext:border ext:px-2 ext:py-1"
+          :placeholder="$gettext('Add task')"
+        />
+      </form>
+      <ul>
+        <li
+          v-for="{ task, depth } in rows"
+          :key="task.uid"
+          class="ext:flex ext:items-center ext:gap-2 ext:py-1"
+          :style="{ paddingLeft: depth * 1.5 + 'rem' }"
+        >
+          <input type="checkbox" :checked="task.completed" @change="toggle(task)" />
+          <span :style="{ color: priorityColor(task.priority) }">{{ task.summary }}</span>
+          <span v-if="task.due" class="ext:text-sm ext:opacity-70">{{
+            task.due.replace('T', ' ')
+          }}</span>
+        </li>
+      </ul>
+    </section>
+  </main>
+</template>
+
+<script lang="ts" setup>
+import { computed, onMounted, ref } from 'vue'
+import { useRequest } from '@opencloud-eu/web-pkg'
+import {
+  PROPFIND_PROJECTS,
+  REPORT_TASKS,
+  homeHref,
+  nest,
+  newTaskIcs,
+  parseProjects,
+  parseTasks,
+  setDone,
+  type Project,
+  type Task
+} from '../caldav'
+
+const { makeRequest } = useRequest()
+// shortcut: same-origin /caldav/ (OpenCloud proxies it to Radicale), no subpath installs
+const origin = window.location.origin
+const base = `${origin}/caldav/`
+const xml = { 'Content-Type': 'application/xml' }
+
+const projects = ref<Project[]>([])
+const current = ref<Project>()
+const tasks = ref<Task[]>([])
+const newTitle = ref('')
+const error = ref('')
+
+// completed tasks are hidden, like Todoist's default view
+const rows = computed(() => nest(tasks.value.filter((t) => !t.completed)))
+const priorityColor = (p: number) =>
+  ({ 1: '#d1453b', 2: '#eb8909', 3: '#246fe0' })[Math.ceil(p / 3)] ?? ''
+
+async function run<T>(fn: () => Promise<T>) {
+  error.value = ''
+  try {
+    return await fn()
+  } catch (e) {
+    error.value = String(e)
+  }
+}
+
+async function dav(method: string, url: string, body: string) {
+  const res = await makeRequest(method as never, url, {
+    data: body,
+    headers: { Depth: '1', ...xml }
+  })
+  return res.data as string
+}
+
+async function select(p: Project) {
+  current.value = p
+  await run(async () => {
+    tasks.value = parseTasks(await dav('REPORT', origin + p.href, REPORT_TASKS))
+  })
+}
+
+async function add() {
+  const title = newTitle.value.trim()
+  if (!title || !current.value) return
+  const uid = crypto.randomUUID()
+  const order = Math.max(0, ...tasks.value.map((t) => t.order)) + 1
+  await run(async () => {
+    await makeRequest('PUT', `${origin}${current.value!.href}${uid}.ics`, {
+      data: newTaskIcs(uid, title, order),
+      headers: { 'Content-Type': 'text/calendar' }
+    })
+    newTitle.value = ''
+    await select(current.value!)
+  })
+}
+
+async function toggle(task: Task) {
+  await run(async () => {
+    // shortcut: no If-Match, last write wins; add etag handling when several clients edit at once
+    await makeRequest('PUT', origin + task.href, {
+      data: setDone(task.raw, !task.completed),
+      headers: { 'Content-Type': 'text/calendar' }
+    })
+    await select(current.value!)
+  })
+}
+
+onMounted(() =>
+  run(async () => {
+    const home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    if (projects.value.length) await select(projects.value[0])
+  })
+)
+</script>

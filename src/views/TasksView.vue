@@ -30,6 +30,15 @@
           :key="task.uid"
           class="ext:flex ext:items-center ext:gap-2 ext:py-1"
           :style="{ paddingLeft: depth * 1.5 + 'rem' }"
+          :class="{
+            'ext:border-t-2 ext:border-t-blue-500': over?.uid === task.uid && !over.after,
+            'ext:border-b-2 ext:border-b-blue-500': over?.uid === task.uid && over.after
+          }"
+          draggable="true"
+          @dragstart="dragUid = task.uid"
+          @dragover.prevent="over = { uid: task.uid, after: isLowerHalf($event) }"
+          @dragend="dragUid = over = undefined"
+          @drop.prevent="drop(task.uid)"
         >
           <input type="checkbox" :checked="task.completed" @change="toggle(task)" />
           <span :style="{ color: priorityColor(task.priority) }">{{ task.summary }}</span>
@@ -53,7 +62,9 @@ import {
   newTaskIcs,
   parseProjects,
   parseTasks,
+  reorder,
   setDone,
+  setOrder,
   type Project,
   type Task
 } from '../caldav'
@@ -69,6 +80,13 @@ const current = ref<Project>()
 const tasks = ref<Task[]>([])
 const newTitle = ref('')
 const error = ref('')
+const dragUid = ref<string>()
+const over = ref<{ uid: string; after: boolean }>()
+
+const isLowerHalf = (e: DragEvent) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  return e.clientY > r.top + r.height / 2
+}
 
 // completed tasks are hidden, like Todoist's default view
 const rows = computed(() => nest(tasks.value.filter((t) => !t.completed)))
@@ -121,6 +139,23 @@ async function toggle(task: Task) {
       data: setDone(task.raw, !task.completed),
       headers: { 'Content-Type': 'text/calendar' }
     })
+    await select(current.value!)
+  })
+}
+
+async function drop(targetUid: string) {
+  const uid = dragUid.value
+  const after = over.value?.after ?? false
+  dragUid.value = over.value = undefined
+  if (!uid) return
+  await run(async () => {
+    // shortcut: one PUT per changed task, no If-Match; fine for a single editor
+    for (const { task, order } of reorder(tasks.value, uid, targetUid, after)) {
+      await makeRequest('PUT', origin + task.href, {
+        data: setOrder(task.raw, order),
+        headers: { 'Content-Type': 'text/calendar' }
+      })
+    }
     await select(current.value!)
   })
 }

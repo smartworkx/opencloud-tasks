@@ -1,4 +1,13 @@
-import { nest, newTaskIcs, parseTask, parseTasks, parseProjects, setDone } from '../../src/caldav'
+import {
+  reorder,
+  setOrder,
+  nest,
+  newTaskIcs,
+  parseTask,
+  parseTasks,
+  parseProjects,
+  setDone
+} from '../../src/caldav'
 
 const ics = (extra: string) =>
   `BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:u1\r\nSUMMARY:Buy\\, milk\r\n${extra}END:VTODO\r\nEND:VCALENDAR\r\n`
@@ -63,5 +72,48 @@ describe('caldav', () => {
         )
       )
     ).toHaveLength(1)
+  })
+})
+
+describe('reorder', () => {
+  const mk = (uid: string, order: number, parent = '') =>
+    parseTask(
+      `/x/${uid}.ics`,
+      [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VTODO',
+        `UID:${uid}`,
+        `SUMMARY:${uid}`,
+        `X-APPLE-SORT-ORDER:${order}`,
+        ...(parent ? [`RELATED-TO;RELTYPE=PARENT:${parent}`] : []),
+        'END:VTODO',
+        'END:VCALENDAR',
+        ''
+      ].join('\r\n')
+    )
+  const tasks = [mk('a', 1), mk('b', 4), mk('c', 5), mk('a1', 2, 'a'), mk('a2', 3, 'a')]
+  const apply = (changes: ReturnType<typeof reorder>) =>
+    nest(
+      tasks.map((t) => ({
+        ...t,
+        order: changes.find((c) => c.task.uid === t.uid)?.order ?? t.order
+      }))
+    ).map((r) => r.task.uid)
+
+  it('moves a task before another and keeps nesting', () => {
+    expect(apply(reorder(tasks, 'c', 'b'))).toEqual(['a', 'a1', 'a2', 'c', 'b'])
+  })
+  it('moves a task after the last one', () => {
+    expect(apply(reorder(tasks, 'a', 'c', true))).toEqual(['b', 'c', 'a', 'a1', 'a2'])
+  })
+  it('only reorders siblings and only returns changes', () => {
+    expect(reorder(tasks, 'a1', 'b')).toEqual([])
+    expect(reorder(tasks, 'a2', 'a1').map((c) => c.task.uid)).toEqual(['a2', 'a1'])
+  })
+  it('setOrder replaces the sort order and keeps the rest', () => {
+    const out = setOrder(tasks[0].raw, 9)
+    expect(parseTask('/x/a.ics', out).order).toBe(9)
+    expect(out).toContain('SUMMARY:a')
+    expect(out.match(/X-APPLE-SORT-ORDER/g)).toHaveLength(1)
   })
 })

@@ -117,6 +117,46 @@ export function setDone(raw: string, done: boolean, now = new Date()): string {
   return lines.join('\r\n') + '\r\n'
 }
 
+export function setOrder(raw: string, order: number): string {
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => l && !/^X-APPLE-SORT-ORDER[:;]/i.test(l))
+  lines.splice(
+    lines.findIndex((l) => /^END:VTODO/i.test(l)),
+    0,
+    `X-APPLE-SORT-ORDER:${order}`
+  )
+  return lines.join('\r\n') + '\r\n'
+}
+
+/**
+ * Move `uid` before (or after) `targetUid` among tasks with the same parent.
+ * Returns only the tasks whose sort order changed, with their new order.
+ */
+export function reorder(
+  tasks: Task[],
+  uid: string,
+  targetUid: string,
+  after = false
+): { task: Task; order: number }[] {
+  const uids = new Set(tasks.map((t) => t.uid))
+  const parentOf = (t: Task) => (t.parent && uids.has(t.parent) ? t.parent : '')
+  const moved = tasks.find((t) => t.uid === uid)
+  const target = tasks.find((t) => t.uid === targetUid)
+  if (!moved || !target || uid === targetUid || parentOf(moved) !== parentOf(target)) return []
+  const siblings = tasks
+    .filter((t) => parentOf(t) === parentOf(moved))
+    .sort((a, b) => a.order - b.order)
+  const list = siblings.filter((t) => t.uid !== uid)
+  list.splice(list.findIndex((t) => t.uid === targetUid) + (after ? 1 : 0), 0, moved)
+  // reuse the existing order values so other clients' numbering stays in range;
+  // shortcut: tasks without distinct values get 1..n, which can interleave oddly with other groups
+  const values = [...new Set(siblings.map((t) => t.order))].sort((a, b) => a - b)
+  const pool =
+    values.length === siblings.length && values[0] > 0 ? values : siblings.map((_, i) => i + 1)
+  return list.flatMap((task, i) => (task.order === pool[i] ? [] : [{ task, order: pool[i] }]))
+}
+
 export const PROPFIND_PROJECTS =
   '<propfind xmlns="DAV:"><prop><displayname/><resourcetype/></prop></propfind>'
 export const REPORT_TASKS =

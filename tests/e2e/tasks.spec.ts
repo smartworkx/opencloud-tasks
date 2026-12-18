@@ -34,3 +34,21 @@ test('completing a task hides it and keeps it completed after reload', async ({ 
   await page.reload()
   await expect(page.getByText('Call the plumber')).toBeHidden()
 })
+
+test('dragging a task above another changes the order and keeps it after reload', async ({
+  page
+}) => {
+  await openTasks(page)
+  const rows = page.locator('main li').filter({ has: page.locator('input[type=checkbox]') })
+  await expect(rows.nth(3)).toContainText('Call the plumber')
+  await expect(rows.nth(4)).toContainText('Plan holiday')
+  await rows
+    .filter({ hasText: 'Plan holiday' })
+    .dragTo(rows.filter({ hasText: 'Call the plumber' }), {
+      targetPosition: { x: 20, y: 2 }
+    })
+  await expect(rows.nth(3)).toContainText('Plan holiday')
+  await page.reload()
+  await expect(rows.nth(3)).toContainText('Plan holiday')
+  await expect(rows.nth(4)).toContainText('Call the plumber')
+})

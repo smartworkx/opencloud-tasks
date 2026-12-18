@@ -72,7 +72,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRequest } from '@opencloud-eu/web-pkg'
+import { useAuthService, useRequest, useRouter } from '@opencloud-eu/web-pkg'
 import {
   PROPFIND_PROJECTS,
   REPORT_TASKS,
@@ -90,7 +90,24 @@ import {
   type Task
 } from '../caldav'
 
-const { makeRequest } = useRequest()
+const { makeRequest: send } = useRequest()
+const authService = useAuthService()
+const router = useRouter()
+
+// On a 401 let OpenCloud renew the login (it logs the user out only if that fails), then retry once.
+// makeRequest mutates its config and keeps the old Authorization header, so every call gets a fresh copy.
+type Args = Parameters<typeof send>
+async function makeRequest(method: Args[0], url: Args[1], config: NonNullable<Args[2]> = {}) {
+  const call = () => send(method, url, { ...config, headers: { ...config.headers } })
+  try {
+    return await call()
+  } catch (e) {
+    const status = (e as { response?: { status?: number } }).response?.status
+    if (status !== 401 || !(await authService.handleAuthError(router.currentRoute.value, e)))
+      throw e
+    return call()
+  }
+}
 // shortcut: same-origin /caldav/ (OpenCloud proxies it to Radicale), no subpath installs
 const origin = window.location.origin
 const base = `${origin}/caldav/`
@@ -153,7 +170,7 @@ async function run<T>(fn: () => Promise<T>) {
 }
 
 async function dav(method: string, url: string, body: string) {
-  const res = await makeRequest(method as never, url, {
+  const res = await makeRequest(method as Args[0], url, {
     data: body,
     headers: { Depth: '1', ...xml }
   })

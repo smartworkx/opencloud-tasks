@@ -87,6 +87,22 @@ test('a rejected save shows the error and does not leave the checkbox ticked', a
   await expect(row.locator('input[type=checkbox]')).not.toBeChecked()
 })
 
+test('a 401 on save renews the login and retries, so the task is still saved', async ({ page }) => {
+  await openTasks(page)
+  let rejected = 0
+  await page.route('**/caldav/**', (route) => {
+    if (route.request().method() === 'PUT' && rejected++ === 0)
+      return route.fulfill({ status: 401 })
+    return route.continue()
+  })
+  const row = rowsOf(page).filter({ hasText: 'Call the plumber' })
+  await row.locator('input[type=checkbox]').click()
+  await expect(row).toHaveCount(0)
+  await page.reload()
+  await expect(rowsOf(page).filter({ hasText: 'Call the plumber' })).toHaveCount(0)
+  expect(rejected).toBeGreaterThan(1)
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

@@ -53,7 +53,7 @@ export async function seed() {
     await dav(
       'PROPPATCH',
       path,
-      `<propertyupdate xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/"><set><prop><a:calendar-order>${order}</a:calendar-order></prop></set></propertyupdate>`,
+      `<propertyupdate xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/" xmlns:t="urn:opencloud-tasks"><set><prop><a:calendar-order>${order}</a:calendar-order><t:closed>false</t:closed></prop></set></propertyupdate>`,
       { 'Content-Type': 'application/xml' }
     )
   }

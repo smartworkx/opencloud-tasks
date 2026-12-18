@@ -128,6 +128,23 @@ test('show completed lists finished tasks and a tick reopens them', async ({ pag
   await expect(row).toHaveCount(1)
 })
 
+test('closing a project hides it, show closed lists it, reopening brings it back', async ({
+  page
+}) => {
+  await openTasks(page)
+  const names = page.locator('nav li button')
+  await page.locator('nav li button', { hasText: 'Errands' }).click()
+  await page.getByRole('button', { name: 'Close project' }).click()
+  await expect(names.filter({ hasText: 'Errands' })).toHaveCount(0)
+  await page.reload()
+  await expect(names.filter({ hasText: 'Errands' })).toHaveCount(0)
+  await page.getByLabel('Show closed projects').check()
+  await names.filter({ hasText: 'Errands' }).click()
+  await page.getByRole('button', { name: 'Reopen project' }).click()
+  await page.getByLabel('Show closed projects').uncheck()
+  await expect(names.filter({ hasText: 'Errands' })).toHaveCount(1)
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

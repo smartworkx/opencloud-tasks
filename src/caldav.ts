@@ -2,6 +2,7 @@ export interface Project {
   href: string
   name: string
   order: number // Apple calendar-order, 0 when unset
+  closed: boolean // custom property, no CalDAV standard for archiving a collection
 }
 
 export interface Task {
@@ -62,7 +63,8 @@ export function parseProjects(xml: string): Project[] {
     .map((r) => ({
       href: text(r, 'href'),
       name: text(r, 'displayname'),
-      order: Number(text(r, 'calendar-order')) || 0
+      order: Number(text(r, 'calendar-order')) || 0,
+      closed: text(r, 'closed').trim() === 'true'
     }))
     .sort((a, b) => a.order - b.order)
 }
@@ -191,12 +193,17 @@ export function reorderProjects(
   }))
 }
 
+// WebDAV allows any client to store its own property on a collection (RFC 4918, dead properties)
+export const projectClosedBody = (closed: boolean) =>
+  '<d:propertyupdate xmlns:d="DAV:" xmlns:t="urn:opencloud-tasks"><d:set><d:prop>' +
+  `<t:closed>${closed}</t:closed></d:prop></d:set></d:propertyupdate>`
+
 export const projectOrderBody = (order: number) =>
   '<d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:set><d:prop>' +
   `<a:calendar-order>${order}</a:calendar-order></d:prop></d:set></d:propertyupdate>`
 
 export const PROPFIND_PROJECTS =
-  '<propfind xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/"><prop><displayname/><resourcetype/><a:calendar-order/></prop></propfind>'
+  '<propfind xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/" xmlns:t="urn:opencloud-tasks"><prop><displayname/><resourcetype/><a:calendar-order/><t:closed/></prop></propfind>'
 export const REPORT_TASKS =
   '<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><c:calendar-data/></d:prop>' +
   '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>'

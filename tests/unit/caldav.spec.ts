@@ -2,6 +2,7 @@ import {
   reorder,
   reorderProjects,
   projectOrderBody,
+  projectClosedBody,
   setOrder,
   nest,
   newTaskIcs,
@@ -66,7 +67,7 @@ describe('caldav', () => {
           '<response><href>/caldav/u/todo/</href><propstat><prop><displayname>Inbox</displayname><resourcetype><collection/><c:calendar/></resourcetype></prop></propstat></response><response><href>/caldav/u/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response>'
         )
       )
-    ).toEqual([{ href: '/caldav/u/todo/', name: 'Inbox', order: 0 }])
+    ).toEqual([{ href: '/caldav/u/todo/', name: 'Inbox', order: 0, closed: false }])
     expect(
       parseTasks(
         ms(
@@ -154,6 +155,17 @@ describe('projects', () => {
       ['B', 3]
     ])
     expect(reorderProjects(ps, '/c/', '/c/')).toEqual([])
+  })
+  it('reads the closed flag from the custom property', () => {
+    const closed = `<multistatus xmlns="DAV:"><response><href>/a/</href><propstat><prop><displayname>A</displayname><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype><closed xmlns="urn:opencloud-tasks">true</closed></prop></propstat></response><response><href>/b/</href><propstat><prop><displayname>B</displayname><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype></prop></propstat></response></multistatus>`
+    expect(parseProjects(closed).map((p) => [p.name, p.closed])).toEqual([
+      ['A', true],
+      ['B', false]
+    ])
+  })
+  it('builds the closed PROPPATCH body', () => {
+    expect(projectClosedBody(true)).toContain('>true</')
+    expect(projectClosedBody(false)).toContain('>false</')
   })
   it('builds the PROPPATCH body', () => {
     expect(projectOrderBody(3)).toContain('<a:calendar-order>3</a:calendar-order>')

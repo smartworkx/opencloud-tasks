@@ -4,7 +4,7 @@
       <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Projects') }}</h2>
       <ul>
         <li
-          v-for="p in projects"
+          v-for="p in visibleProjects"
           :key="p.href"
           class="ext:flex ext:items-center"
           :class="{
@@ -29,9 +29,22 @@
           </button>
         </li>
       </ul>
+      <label class="ext:mt-4 ext:flex ext:items-center ext:gap-2 ext:text-sm">
+        <input v-model="showClosed" type="checkbox" />
+        {{ $gettext('Show closed projects') }}
+      </label>
     </nav>
     <section ref="scroller" class="ext:flex-1 ext:overflow-y-auto ext:p-4">
-      <h1 class="ext:mb-2 ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
+      <div class="ext:mb-2 ext:flex ext:items-center ext:gap-4">
+        <h1 class="ext:text-2xl ext:font-semibold">{{ current?.name }}</h1>
+        <button
+          v-if="current"
+          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
+          @click="setClosed(current, !current.closed)"
+        >
+          {{ current.closed ? $gettext('Reopen project') : $gettext('Close project') }}
+        </button>
+      </div>
       <label class="ext:mb-4 ext:flex ext:items-center ext:gap-2 ext:text-sm">
         <input v-model="showCompleted" type="checkbox" />
         {{ $gettext('Show completed') }}
@@ -90,6 +103,7 @@ import {
   newTaskIcs,
   parseProjects,
   parseTasks,
+  projectClosedBody,
   projectOrderBody,
   reorder,
   reorderProjects,
@@ -104,6 +118,7 @@ const authService = useAuthService()
 const { showMessage } = useMessages()
 const { $gettext } = useGettext()
 const showCompleted = ref(false)
+const showClosed = ref(false)
 const router = useRouter()
 
 // On a 401 let OpenCloud renew the login (it logs the user out only if that fails), then retry once.
@@ -166,6 +181,10 @@ function startDrag(id: string, kind: 'task' | 'project') {
   window.addEventListener('pointerup', end)
   window.addEventListener('pointercancel', end)
 }
+
+const visibleProjects = computed(() =>
+  showClosed.value ? projects.value : projects.value.filter((p) => !p.closed)
+)
 
 // completed tasks are hidden by default, like Todoist
 const rows = computed(() =>
@@ -283,11 +302,49 @@ async function dropProject(targetHref: string) {
   })
 }
 
+async function setClosed(project: Project, closed: boolean) {
+  const ok = await run(async () => {
+    await dav('PROPPATCH', origin + project.href, projectClosedBody(closed))
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    return true
+  })
+  if (!ok) return
+  if (!closed) {
+    await select(projects.value.find((p) => p.href === project.href) ?? project)
+    return
+  }
+  if (!showClosed.value) {
+    const next = visibleProjects.value[0]
+    if (next) await select(next)
+    else {
+      current.value = undefined
+      tasks.value = []
+    }
+  } else {
+    current.value = projects.value.find((p) => p.href === project.href)
+  }
+  showMessage({
+    title: $gettext('Project closed'),
+    desc: project.name,
+    timeout: 10,
+    status: 'passive',
+    actions: [
+      {
+        name: 'undo-close',
+        icon: { name: 'arrow-go-back' },
+        label: () => $gettext('Undo'),
+        isVisible: () => true,
+        handler: () => void setClosed(project, false)
+      }
+    ]
+  })
+}
+
 onMounted(() =>
   run(async () => {
     home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
-    if (projects.value.length) await select(projects.value[0])
+    if (visibleProjects.value.length) await select(visibleProjects.value[0])
   })
 )
 </script>

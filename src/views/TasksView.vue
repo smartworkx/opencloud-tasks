@@ -12,10 +12,12 @@
       :class="menuOpen ? '' : 'ext:hidden ext:md:block'"
     >
       <input
+        ref="searchInput"
         v-model="query"
         type="search"
         class="ext:mb-2 ext:w-full ext:rounded ext:border ext:px-2 ext:py-1"
         :placeholder="$gettext('Search tasks')"
+        :title="$gettext('Search tasks') + hint('search')"
         @input="onSearch"
       />
       <div class="ext:mb-4 ext:flex ext:flex-col">
@@ -24,6 +26,7 @@
           :key="v"
           class="ext:rounded ext:px-2 ext:py-1 ext:text-left"
           :class="{ 'ext:font-semibold': view === v }"
+          :title="(v === 'today' ? $gettext('Today') : $gettext('Upcoming')) + hint(v)"
           @click="showView(v)"
         >
           {{ v === 'today' ? $gettext('Today') : $gettext('Upcoming') }}
@@ -57,7 +60,12 @@
         />
         <button type="submit">{{ $gettext('Add filter') }}</button>
       </form>
-      <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Projects') }}</h2>
+      <h2
+        class="ext:mb-2 ext:text-lg ext:font-semibold"
+        :title="$gettext('Projects') + hint('projects')"
+      >
+        {{ $gettext('Projects') }}
+      </h2>
       <ul>
         <li
           v-for="p in visibleProjects"
@@ -77,6 +85,7 @@
             >⠿</span
           >
           <button
+            data-project
             class="ext:flex-1 ext:rounded ext:px-2 ext:py-1 ext:text-left"
             :class="{ 'ext:font-semibold': view === 'project' && p.href === current?.href }"
             @click="select(p)"
@@ -149,6 +158,14 @@
             { list: $gettext('List'), board: $gettext('Board'), calendar: $gettext('Calendar') }[l]
           }}
         </button>
+        <button
+          class="ext:hidden ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm ext:md:inline-block"
+          :aria-label="$gettext('Keyboard shortcuts')"
+          :title="$gettext('Keyboard shortcuts') + hint('help')"
+          @click="helpOpen = true"
+        >
+          ?
+        </button>
       </div>
       <label
         v-if="view === 'project'"
@@ -160,9 +177,12 @@
       <p v-if="error" class="ext:mb-2 ext:text-red-600">{{ error }}</p>
       <form v-if="view === 'project'" class="ext:mb-4" @submit.prevent="add">
         <input
+          ref="addInput"
           v-model="newTitle"
+          data-add
           class="ext:w-full ext:rounded ext:border ext:px-2 ext:py-1"
           :placeholder="$gettext('Add task')"
+          :title="$gettext('Add task') + hint('add')"
         />
       </form>
       <div v-if="layout === 'board'" class="ext:flex ext:gap-4 ext:overflow-x-auto">
@@ -213,9 +233,11 @@
           :style="{ paddingLeft: depth * 1.5 + 'rem' }"
           :class="{
             'ext:border-t-2 ext:border-t-blue-500': over?.uid === task.uid && !over.after,
-            'ext:border-b-2 ext:border-b-blue-500': over?.uid === task.uid && over.after
+            'ext:border-b-2 ext:border-b-blue-500': over?.uid === task.uid && over.after,
+            'ext:outline ext:outline-2 ext:outline-blue-500': selected === task.uid
           }"
           :data-uid="task.uid"
+          :data-selected="selected === task.uid"
         >
           <span
             v-if="view === 'project'"
@@ -225,7 +247,12 @@
             @pointerdown.prevent="startDrag(task.uid, 'task')"
             >⠿</span
           >
-          <input type="checkbox" :checked="task.completed" @change="toggle(task, $event)" />
+          <input
+            type="checkbox"
+            :checked="task.completed"
+            :title="$gettext('Complete the task') + hint('complete')"
+            @change="toggle(task, $event)"
+          />
           <span
             class="ext:min-w-32 ext:flex-1"
             :class="{ 'ext:line-through ext:opacity-60': task.completed }"
@@ -258,7 +285,11 @@
           <button v-else class="ext:text-sm ext:opacity-70" @click="editing = task.uid">
             {{ task.due ? task.due.replace('T', ' ') : $gettext('Set date') }}
           </button>
-          <button class="ext:text-sm ext:opacity-70" @click="openEditor(task)">
+          <button
+            class="ext:text-sm ext:opacity-70"
+            :title="$gettext('Edit') + hint('edit')"
+            @click="openEditor(task)"
+          >
             {{ $gettext('Edit') }}
           </button>
           <form
@@ -268,7 +299,7 @@
           >
             <label
               >{{ $gettext('Title') }}
-              <input v-model="editor.summary" class="ext:w-full ext:border" required />
+              <input v-model="editor.summary" data-title class="ext:w-full ext:border" required />
             </label>
             <label
               >{{ $gettext('Notes') }}
@@ -287,22 +318,33 @@
               >{{ $gettext('Labels') }}
               <input v-model="editor.labels" class="ext:w-full ext:border" />
             </label>
-            <label
-              >{{ $gettext('Reminder (optional)') }}
-              <input
-                v-model="editor.reminder"
-                type="datetime-local"
-                class="ext:w-full ext:border"
-              />
-            </label>
             <button
-              v-if="editor.reminder"
+              v-if="!editor.reminder"
               type="button"
               class="ext:self-start ext:text-sm"
-              @click="editor.reminder = ''"
+              :title="$gettext('Add reminder') + hint('reminder')"
+              @click="editor.reminder = nowLocal()"
             >
-              {{ $gettext('Clear reminder') }}
+              {{ $gettext('Add reminder') }}
             </button>
+            <template v-else>
+              <label
+                >{{ $gettext('Reminder') }}
+                <input
+                  v-model="editor.reminder"
+                  data-reminder
+                  type="datetime-local"
+                  class="ext:w-full ext:border"
+                />
+              </label>
+              <button
+                type="button"
+                class="ext:self-start ext:text-sm"
+                @click="editor.reminder = ''"
+              >
+                {{ $gettext('Clear reminder') }}
+              </button>
+            </template>
             <label
               >{{ $gettext('Parent') }}
               <select v-model="editor.parent">
@@ -327,25 +369,71 @@
             <div class="ext:flex ext:gap-2">
               <input
                 v-model="editor.subtask"
+                data-subtask
                 class="ext:flex-1 ext:border"
                 :aria-label="$gettext('New subtask')"
               />
-              <button type="button" @click="addSubtask(task)">{{ $gettext('Add subtask') }}</button>
+              <button
+                type="button"
+                :title="$gettext('Add subtask') + hint('subtask')"
+                @click="addSubtask(task)"
+              >
+                {{ $gettext('Add subtask') }}
+              </button>
             </div>
             <div class="ext:flex ext:gap-2">
               <button type="submit">{{ $gettext('Save') }}</button>
               <button type="button" @click="editor = undefined">{{ $gettext('Cancel') }}</button>
-              <button type="button" @click="remove(task)">{{ $gettext('Delete') }}</button>
+              <button
+                type="button"
+                :title="$gettext('Delete') + hint('delete')"
+                @click="remove(task)"
+              >
+                {{ $gettext('Delete') }}
+              </button>
             </div>
           </form>
         </li>
       </ul>
     </section>
+    <div
+      v-if="helpOpen"
+      class="ext:fixed ext:inset-0 ext:z-50 ext:flex ext:items-center ext:justify-center ext:bg-black/40 ext:p-4"
+      @click.self="helpOpen = false"
+    >
+      <div
+        ref="helpBox"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-label="$gettext('Keyboard shortcuts')"
+        class="ext:max-h-[85vh] ext:w-full ext:max-w-lg ext:overflow-y-auto ext:rounded ext:p-4 ext:shadow-lg"
+        style="
+          background: var(--oc-color-background-default, #fff);
+          color: var(--oc-color-text-default, #000);
+        "
+      >
+        <h2 class="ext:mb-2 ext:text-lg ext:font-semibold">{{ $gettext('Keyboard shortcuts') }}</h2>
+        <section v-for="g in helpGroups" :key="g.name" class="ext:mb-3">
+          <h3 class="ext:mb-1 ext:font-semibold">{{ g.name }}</h3>
+          <div
+            v-for="row in g.items"
+            :key="row.keys"
+            class="ext:flex ext:justify-between ext:gap-4 ext:py-0.5"
+          >
+            <span>{{ row.label }}</span>
+            <kbd class="ext:whitespace-nowrap ext:rounded ext:border ext:px-1 ext:text-sm">{{
+              row.keys
+            }}</kbd>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useAuthService, useMessages, useRequest, useRouter } from '@opencloud-eu/web-pkg'
 import { useGettext } from 'vue3-gettext'
 import {
@@ -377,12 +465,14 @@ import {
   setOrder,
   setParent,
   setReminder,
+  nowLocal,
   settingsBody,
   toTemplate,
   type Project,
   type Task,
   type Template
 } from '../caldav'
+import { EDITOR_KEYS, SHORTCUTS, hint, matchKey, show, type Action } from '../keys'
 
 const { makeRequest: send } = useRequest()
 const authService = useAuthService()
@@ -464,6 +554,11 @@ const over = ref<{ uid: string; after: boolean }>()
 
 const scroller = ref<HTMLElement>()
 const nav = ref<HTMLElement>()
+const searchInput = ref<HTMLInputElement>()
+const addInput = ref<HTMLInputElement>()
+const helpBox = ref<HTMLElement>()
+const helpOpen = ref(false)
+const selected = ref<string>() // the task the keyboard acts on
 
 // Pointer events (not HTML5 drag and drop) so the handle works with a finger as well as a mouse.
 function startDrag(id: string, kind: 'task' | 'project') {
@@ -749,17 +844,17 @@ function save(task: Task, done: boolean) {
   })
 }
 
-async function toggle(task: Task, e: Event) {
-  const box = e.target as HTMLInputElement
+async function toggle(task: Task, e?: Event) {
+  const box = e?.target as HTMLInputElement | undefined // no event when the key x completes it
   const done = !task.completed
   // Vue does not re-render an unchanged `checked`, so on failure put the box back to what the server has
   const r = await save(task, done)
   if (!r) {
-    box.checked = task.completed
+    if (box) box.checked = task.completed
     return
   }
   if (r.rescheduled) {
-    box.checked = false
+    if (box) box.checked = false
     showMessage({
       title: $gettext('Task rescheduled'),
       desc: task.summary,
@@ -973,6 +1068,130 @@ async function setClosed(project: Project, closed: boolean) {
     ]
   })
 }
+
+const helpGroups = computed(() => [
+  ...['Move', 'Task', 'Go'].map((name) => ({
+    name: $gettext(name),
+    items: SHORTCUTS.filter((s) => s.group === name).map((s) => ({
+      keys: s.keys.map(show).join(' / '),
+      label: $gettext(s.label)
+    }))
+  })),
+  {
+    name: $gettext('In the editor'),
+    items: EDITOR_KEYS.map((k) => ({ ...k, label: $gettext(k.label) }))
+  }
+])
+
+// The keys, vim style. Letters typed into a field are never shortcuts.
+let keyBuffer = ''
+let keyTimer: ReturnType<typeof setTimeout> | undefined
+const focusIn = async (selector: string) => {
+  await nextTick()
+  const el = document.querySelector<HTMLInputElement>(selector)
+  el?.focus()
+  el?.select?.()
+}
+const selectedTask = () => shown.value.find((t) => t.uid === selected.value)
+
+function move(to: 'first' | 'last' | number) {
+  const list = shown.value
+  if (!list.length) return
+  const at = list.findIndex((t) => t.uid === selected.value)
+  const i =
+    to === 'first'
+      ? 0
+      : to === 'last'
+        ? list.length - 1
+        : Math.min(list.length - 1, Math.max(0, at + to))
+  selected.value = list[at < 0 && to === 1 ? 0 : i].uid
+  document.querySelector(`[data-uid="${selected.value}"]`)?.scrollIntoView?.({ block: 'nearest' })
+}
+
+async function openOn(task: Task, selector: string, prepare?: () => void) {
+  openEditor(task)
+  prepare?.()
+  await focusIn(`[data-uid="${task.uid}"] ${selector}`)
+}
+
+function runAction(action: Action) {
+  const task = selectedTask()
+  const needsTask = ['complete', 'edit', 'delete', 'subtask', 'reminder'].includes(action)
+  if (needsTask && !task) return
+  switch (action) {
+    case 'down':
+      return move(1)
+    case 'up':
+      return move(-1)
+    case 'top':
+      return move('first')
+    case 'bottom':
+      return move('last')
+    case 'complete':
+      return void toggle(task!)
+    case 'edit':
+      return void openOn(task!, '[data-title]')
+    case 'delete':
+      return void remove(task!)
+    case 'subtask':
+      return void openOn(task!, '[data-subtask]')
+    case 'reminder':
+      return void openOn(task!, '[data-reminder]', () => {
+        if (!editor.value!.reminder) editor.value!.reminder = nowLocal()
+      })
+    case 'add':
+      if (view.value !== 'project') return
+      menuOpen.value = false
+      return void focusIn('main input[data-add]')
+    case 'search':
+      menuOpen.value = true
+      return void focusIn('nav input[type=search]')
+    case 'today':
+      return void showView('today')
+    case 'upcoming':
+      return void showView('upcoming')
+    case 'projects':
+      menuOpen.value = true
+      return void focusIn('nav [data-project]')
+    case 'help':
+      helpOpen.value = !helpOpen.value
+  }
+}
+
+function onKey(e: KeyboardEvent) {
+  const typing = !!(e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && editor.value) {
+    const t = shown.value.find((x) => x.uid === editor.value!.uid)
+    if (t) void saveEditor(t)
+    return
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === 'Escape') {
+    if (helpOpen.value) helpOpen.value = false
+    else if (editor.value) editor.value = undefined
+    else if (typing) (e.target as HTMLElement).blur()
+    else selected.value = undefined
+    keyBuffer = ''
+    return
+  }
+  if (typing || editor.value || (helpOpen.value && e.key !== '?')) return
+  const m = matchKey(keyBuffer, e.key)
+  keyBuffer = m.buffer
+  clearTimeout(keyTimer)
+  if (keyBuffer) keyTimer = setTimeout(() => (keyBuffer = ''), 1000)
+  if (!m.action) return
+  e.preventDefault()
+  void runAction(m.action)
+}
+
+watch(helpOpen, async (open) => {
+  if (open) {
+    await nextTick()
+    helpBox.value?.focus()
+  }
+})
+onMounted(() => window.addEventListener('keydown', onKey))
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 onMounted(() =>
   run(async () => {

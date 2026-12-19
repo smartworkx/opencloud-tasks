@@ -59,6 +59,9 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const localOf = (d: Date) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 
+/** The current moment as a local `YYYY-MM-DDTHH:MM`, where a new reminder starts. */
+export const nowLocal = () => localOf(new Date())
+
 /** The first alarm's trigger as a local time; a trigger relative to the due date is worked out from it. */
 function reminderOf(raw: string, due: string): string {
   const alarm = unfold(raw).match(/BEGIN:VALARM[\s\S]*?END:VALARM/i)

@@ -415,13 +415,19 @@ test('a reminder is optional, can be set to a moment, kept after reload and clea
 }) => {
   await openTasks(page)
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveValue('')
+  await expect(page.getByLabel('Reminder')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Clear reminder' })).toHaveCount(0)
   // saving without touching the reminder must not invent one
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByLabel('Reminder')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Add reminder' })).toBeHidden()
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveValue('')
+  await expect(page.getByLabel('Reminder')).toHaveCount(0)
+
+  // adding one starts at the current time
+  await page.getByRole('button', { name: 'Add reminder' }).click()
+  const value = await page.getByLabel('Reminder').inputValue()
+  const off = await page.evaluate((v) => Math.abs(new Date(v).getTime() - Date.now()), value)
+  expect(off).toBeLessThan(2 * 60_000)
 
   await page.getByLabel('Reminder').fill('2027-02-28T09:30')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -433,10 +439,121 @@ test('a reminder is optional, can be set to a moment, kept after reload and clea
 
   await page.getByRole('button', { name: 'Clear reminder' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByLabel('Reminder')).toBeHidden() // saved
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden() // saved
   await page.reload()
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveValue('')
+  await expect(page.getByLabel('Reminder')).toHaveCount(0)
+})
+
+const selected = (page: Page) => page.locator('main li[data-selected="true"]')
+
+test('keyboard: j and k move the selection, gg and G jump, x completes', async ({ page }) => {
+  await openTasks(page)
+  await page.keyboard.press('j')
+  await expect(selected(page)).toContainText('Buy groceries')
+  await page.keyboard.press('j')
+  await expect(selected(page)).toContainText('Milk')
+  await page.keyboard.press('k')
+  await expect(selected(page)).toContainText('Buy groceries')
+  await page.keyboard.press('G')
+  await expect(selected(page)).toContainText('Plan holiday')
+  await page.keyboard.press('g')
+  await page.keyboard.press('g')
+  await expect(selected(page)).toContainText('Buy groceries')
+
+  for (let i = 0; i < 3; i++) await page.keyboard.press('j')
+  await expect(selected(page)).toContainText('Call the plumber')
+  await page.keyboard.press('x')
+  await expect(page.locator('main').getByText('Call the plumber')).toBeHidden()
+})
+
+test('keyboard: e edits the selected task, Ctrl+Enter saves, Esc cancels', async ({ page }) => {
+  await openTasks(page)
+  await page.keyboard.press('G')
+  await page.keyboard.press('e')
+  await expect(page.getByLabel('Title')).toBeFocused()
+  await page.keyboard.type('Plan the holiday')
+  await page.keyboard.press('Control+Enter')
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden()
+  await expect(row(page, 'Plan the holiday')).toBeVisible()
+
+  await page.keyboard.press('e')
+  await expect(page.getByLabel('Title')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel('Title')).toBeHidden()
+})
+
+test('keyboard: dd deletes the selected task and the toast undoes it', async ({ page }) => {
+  await openTasks(page)
+  await page.keyboard.press('G')
+  await page.keyboard.press('d')
+  await page.keyboard.press('d')
+  await expect(page.locator('main').getByText('Plan holiday')).toBeHidden()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(row(page, 'Plan holiday')).toBeVisible()
+})
+
+test('keyboard: o adds a task, / searches, gt and gu switch view, typing is left alone', async ({
+  page
+}) => {
+  await openTasks(page)
+  await page.keyboard.press('o')
+  await expect(page.getByPlaceholder('Add task')).toBeFocused()
+  await page.keyboard.type('jjxx via keys')
+  await page.keyboard.press('Enter')
+  await expect(row(page, 'jjxx via keys')).toBeVisible()
+  await expect(selected(page)).toHaveCount(0) // the letters went into the field
+
+  await page.keyboard.press('Escape') // leaves the field, as in vim
+  await page.keyboard.press('/')
+  await expect(page.getByPlaceholder('Search tasks')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await page.locator('main h1').click()
+  await page.keyboard.press('g')
+  await page.keyboard.press('t')
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await page.keyboard.press('g')
+  await page.keyboard.press('u')
+  await expect(page.getByRole('heading', { name: 'Upcoming' })).toBeVisible()
+})
+
+test('keyboard: r and a open the editor on the reminder and the subtask field', async ({
+  page
+}) => {
+  await openTasks(page)
+  await page.keyboard.press('G')
+  await page.keyboard.press('r')
+  await expect(page.getByLabel('Reminder')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('a')
+  await expect(page.getByLabel('New subtask')).toBeFocused()
+})
+
+test('? shows a cheat sheet of the shortcuts and Esc closes it', async ({ page }) => {
+  await openTasks(page)
+  await page.locator('main h1').click()
+  await page.keyboard.press('?')
+  const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await expect(sheet).toContainText('Next task')
+  await expect(sheet).toContainText('Delete the task')
+  await expect(sheet).toContainText('Ctrl+Enter')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click()
+  await expect(sheet).toBeVisible()
+})
+
+test('buttons show their shortcut as a hint for mouse users', async ({ page }) => {
+  await openTasks(page)
+  await expect(
+    row(page, 'Call the plumber').getByRole('button', { name: 'Edit', exact: true })
+  ).toHaveAttribute('title', /\(e \/ Enter\)/)
+  await expect(page.getByPlaceholder('Add task')).toHaveAttribute('title', /\(o\)/)
+  await expect(page.getByRole('button', { name: 'Today' })).toHaveAttribute('title', /\(g t\)/)
+  await expect(page.getByRole('button', { name: 'Keyboard shortcuts' })).toHaveAttribute(
+    'title',
+    /\(\?\)/
+  )
 })
 
 test.describe('on a phone', () => {

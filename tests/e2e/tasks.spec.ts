@@ -410,6 +410,35 @@ test('filters and templates follow you to another device, the layout does not', 
   await other.close()
 })
 
+test('a reminder is optional, can be set to a moment, kept after reload and cleared again', async ({
+  page
+}) => {
+  await openTasks(page)
+  await edit(page, 'Call the plumber')
+  await expect(page.getByLabel('Reminder')).toHaveValue('')
+  await expect(page.getByRole('button', { name: 'Clear reminder' })).toHaveCount(0)
+  // saving without touching the reminder must not invent one
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByLabel('Reminder')).toBeHidden()
+  await edit(page, 'Call the plumber')
+  await expect(page.getByLabel('Reminder')).toHaveValue('')
+
+  await page.getByLabel('Reminder').fill('2027-02-28T09:30')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByLabel('Reminder')).toBeHidden() // saved
+  await page.reload()
+  await expect(row(page, 'Call the plumber')).toBeVisible()
+  await edit(page, 'Call the plumber')
+  await expect(page.getByLabel('Reminder')).toHaveValue('2027-02-28T09:30')
+
+  await page.getByRole('button', { name: 'Clear reminder' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByLabel('Reminder')).toBeHidden() // saved
+  await page.reload()
+  await edit(page, 'Call the plumber')
+  await expect(page.getByLabel('Reminder')).toHaveValue('')
+})
+
 test.describe('on a phone', () => {
   test.use(phone)
 

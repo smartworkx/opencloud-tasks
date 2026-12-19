@@ -26,7 +26,8 @@ import {
   parseTask,
   parseTasks,
   parseProjects,
-  setDone
+  setDone,
+  setReminder
 } from '../../src/caldav'
 
 const ics = (extra: string) =>
@@ -491,5 +492,83 @@ describe('synced settings', () => {
       filters: [{ name: 'ok', query: 'p1' }],
       templates: [tpl]
     })
+  })
+})
+
+describe('reminders', () => {
+  const todo = (...lines: string[]) =>
+    [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VTODO',
+      'UID:r1',
+      'SUMMARY:Pay rent',
+      ...lines,
+      'END:VTODO',
+      'END:VCALENDAR',
+      ''
+    ].join('\r\n')
+  const alarm = (trigger: string) => [
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:Reminder',
+    trigger,
+    'END:VALARM'
+  ]
+  // what a browser shows for an instant: local wall-clock time, like Task.due
+  const local = (iso: string) => {
+    const d = new Date(iso)
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+
+  it('has no reminder unless one is set', () => {
+    expect(parseTask('/t.ics', todo()).reminder).toBe('')
+  })
+  it('reads an absolute trigger as local time', () => {
+    const raw = todo(...alarm('TRIGGER;VALUE=DATE-TIME:20261224T080000Z'))
+    expect(parseTask('/t.ics', raw).reminder).toBe(local('2026-12-24T08:00:00Z'))
+  })
+  it('reads a trigger relative to the due date, as set by other clients', () => {
+    const raw = todo('DUE:20261224T090000', ...alarm('TRIGGER;RELATED=END:-PT10M'))
+    expect(parseTask('/t.ics', raw).reminder).toBe('2026-12-24T08:50')
+    const day = todo('DUE;VALUE=DATE:20261224', ...alarm('TRIGGER:-P1D'))
+    expect(parseTask('/t.ics', day).reminder).toBe('2026-12-23T00:00')
+  })
+  it('does not take the alarm text for the notes', () => {
+    const raw = todo(...alarm('TRIGGER;VALUE=DATE-TIME:20261224T080000Z'))
+    expect(parseTask('/t.ics', raw).description).toBe('')
+  })
+  it('keeps the alarm text when the notes are edited', () => {
+    const raw = todo('DESCRIPTION:old', ...alarm('TRIGGER;VALUE=DATE-TIME:20261224T080000Z'))
+    const out = setFields(raw, { description: 'new' })
+    expect(out).toContain('DESCRIPTION:Reminder')
+    expect(parseTask('/t.ics', out).description).toBe('new')
+  })
+
+  it('writes one alarm with a UTC trigger and reads it back', () => {
+    const out = setReminder(todo(), '2026-12-24T08:00')
+    expect(out.match(/BEGIN:VALARM/g)).toHaveLength(1)
+    expect(out).toMatch(/TRIGGER;VALUE=DATE-TIME:\d{8}T\d{6}Z/)
+    expect(out).toContain('ACTION:DISPLAY')
+    expect(parseTask('/t.ics', out).reminder).toBe('2026-12-24T08:00')
+  })
+  it('replaces an earlier reminder and removes it again', () => {
+    const once = setReminder(todo(...alarm('TRIGGER:-PT1H')), '2026-12-24T08:00')
+    expect(once.match(/BEGIN:VALARM/g)).toHaveLength(1)
+    const none = setReminder(once, '')
+    expect(none).not.toContain('VALARM')
+    expect(parseTask('/t.ics', none).reminder).toBe('')
+  })
+  it('leaves a task without a reminder as it was when none is asked for', () => {
+    const raw = todo('PRIORITY:1')
+    expect(setReminder(raw, '')).toBe(raw.replace(/\r?\n/g, '\r\n'))
+  })
+  it('moves the reminder along when a repeating task is rescheduled', () => {
+    const raw = setReminder(todo('DUE:20261224T090000', 'RRULE:FREQ=DAILY'), '2026-12-24T08:00')
+    const { raw: next, rescheduled } = complete(raw, new Date('2026-12-24T12:00:00'))
+    expect(rescheduled).toBe(true)
+    const t = parseTask('/t.ics', next)
+    expect(t.due).toBe('2026-12-25T09:00')
+    expect(t.reminder).toBe('2026-12-25T08:00')
   })
 })

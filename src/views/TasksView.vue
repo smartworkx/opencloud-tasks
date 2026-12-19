@@ -288,6 +288,22 @@
               <input v-model="editor.labels" class="ext:w-full ext:border" />
             </label>
             <label
+              >{{ $gettext('Reminder (optional)') }}
+              <input
+                v-model="editor.reminder"
+                type="datetime-local"
+                class="ext:w-full ext:border"
+              />
+            </label>
+            <button
+              v-if="editor.reminder"
+              type="button"
+              class="ext:self-start ext:text-sm"
+              @click="editor.reminder = ''"
+            >
+              {{ $gettext('Clear reminder') }}
+            </button>
+            <label
               >{{ $gettext('Parent') }}
               <select v-model="editor.parent">
                 <option value="">{{ $gettext('No parent') }}</option>
@@ -360,6 +376,7 @@ import {
   setLabels,
   setOrder,
   setParent,
+  setReminder,
   settingsBody,
   toTemplate,
   type Project,
@@ -380,6 +397,7 @@ const editor = ref<{
   description: string
   priority: number
   labels: string
+  reminder: string
   parent: string
   project: string
   subtask: string
@@ -784,6 +802,7 @@ function openEditor(task: Task) {
     description: task.description,
     priority: task.priority,
     labels: task.labels.join(', '),
+    reminder: task.reminder,
     parent: task.parent,
     project: dirOf(task.href),
     subtask: ''
@@ -805,6 +824,7 @@ async function saveEditor(task: Task) {
         .map((l) => l.trim())
         .filter(Boolean)
     )
+    if (e.reminder !== task.reminder) raw = setReminder(raw, e.reminder)
     if (e.project === dirOf(task.href)) {
       if (e.parent !== task.parent) raw = setParent(raw, e.parent)
       await putRaw(task, raw)
@@ -822,7 +842,7 @@ async function saveEditor(task: Task) {
     await refresh()
     return true
   })
-  if (ok) editor.value = undefined
+  if (ok && editor.value === e) editor.value = undefined // not one opened meanwhile
 }
 
 async function addSubtask(task: Task) {

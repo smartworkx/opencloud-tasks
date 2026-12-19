@@ -17,6 +17,7 @@ export interface Task {
   labels: string[] // CATEGORIES; the import stores Todoist sections here too
   rrule: string // RRULE value, '' when the task does not repeat
   order: number
+  reminder: string // optional: when to alert, local YYYY-MM-DDTHH:MM, '' for none
   raw: string // kept so edits do not drop properties we do not know (RRULE, X-*)
 }
 
@@ -25,8 +26,12 @@ const unescape = (s: string) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, 
 const escape = (s: string) =>
   s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')
 
+// the alarm blocks have their own DESCRIPTION and TRIGGER lines, which are not the task's
+const withoutAlarms = (ics: string) =>
+  unfold(ics).replace(/BEGIN:VALARM[\s\S]*?END:VALARM\r?\n?/gi, '')
+
 function prop(ics: string, name: string): string {
-  const m = unfold(ics).match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'mi'))
+  const m = withoutAlarms(ics).match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'mi'))
   return m ? m[1].trim() : ''
 }
 
@@ -38,18 +43,52 @@ function isoDue(v: string): string {
 
 // only PARENT relations count (RELTYPE defaults to PARENT); a SIBLING or CHILD line is not the parent
 function parentOf(raw: string): string {
-  const m = unfold(raw).match(/^RELATED-TO(?:;RELTYPE=PARENT)?:(.*)$/im)
+  const m = withoutAlarms(raw).match(/^RELATED-TO(?:;RELTYPE=PARENT)?:(.*)$/im)
   return m ? m[1].trim() : ''
 }
 
+// wall-clock arithmetic: a local 'YYYY-MM-DD[THH:MM]' as milliseconds, ignoring time zones and DST
+const wall = (s: string) => {
+  const [d, t = '00:00'] = s.split('T')
+  const [y, m, day] = d.split('-').map(Number)
+  const [h, mi] = t.split(':').map(Number)
+  return Date.UTC(y, m - 1, day, h, mi)
+}
+const fromWall = (ms: number) => new Date(ms).toISOString().slice(0, 16)
+const pad = (n: number) => String(n).padStart(2, '0')
+const localOf = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+
+/** The first alarm's trigger as a local time; a trigger relative to the due date is worked out from it. */
+function reminderOf(raw: string, due: string): string {
+  const alarm = unfold(raw).match(/BEGIN:VALARM[\s\S]*?END:VALARM/i)
+  const t = alarm?.[0].match(/^TRIGGER((?:;[^:\r\n]*)?):(.*)$/im)
+  if (!t) return ''
+  const value = t[2].trim()
+  if (/VALUE=DATE-TIME/i.test(t[1])) {
+    const m = value.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/)
+    return m ? localOf(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))) : ''
+  }
+  const d = value.match(/^([-+]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i)
+  if (!d || !due) return ''
+  const seconds =
+    ((+d[2] || 0) * 7 + (+d[3] || 0)) * 86400 +
+    (+d[4] || 0) * 3600 +
+    (+d[5] || 0) * 60 +
+    (+d[6] || 0)
+  return fromWall(wall(due) + seconds * 1000 * (d[1] === '-' ? -1 : 1))
+}
+
 export function parseTask(href: string, raw: string): Task {
+  const due = isoDue(prop(raw, 'DUE'))
   return {
     href,
     raw,
     uid: prop(raw, 'UID'),
     summary: unescape(prop(raw, 'SUMMARY')),
     description: unescape(prop(raw, 'DESCRIPTION')),
-    due: isoDue(prop(raw, 'DUE')),
+    due,
+    reminder: reminderOf(raw, due),
     priority: Number(prop(raw, 'PRIORITY')) || 0,
     completed: /^(COMPLETED|CANCELLED)$/i.test(prop(raw, 'STATUS')),
     parent: parentOf(raw),
@@ -171,9 +210,15 @@ export function setFields(
   if (f.summary !== undefined) set.SUMMARY = escape(f.summary)
   if (f.description !== undefined) set.DESCRIPTION = escape(f.description)
   if (f.priority !== undefined) set.PRIORITY = f.priority ? String(f.priority) : ''
+  let inAlarm = false
   const lines = unfold(raw)
     .split(/\r?\n/)
-    .filter((l) => l && !Object.keys(set).some((k) => new RegExp(`^${k}[:;]`, 'i').test(l)))
+    .filter((l) => {
+      if (/^BEGIN:VALARM/i.test(l)) inAlarm = true
+      const keep = inAlarm || !Object.keys(set).some((k) => new RegExp(`^${k}[:;]`, 'i').test(l))
+      if (/^END:VALARM/i.test(l)) inAlarm = false
+      return l && keep
+    })
   const end = lines.findIndex((l) => /^END:VTODO/i.test(l))
   lines.splice(
     end,
@@ -182,6 +227,33 @@ export function setFields(
       .filter(([, v]) => v)
       .map(([k, v]) => `${k}:${v}`)
   )
+  return lines.join('\r\n') + '\r\n'
+}
+
+/**
+ * Set, replace or (with '') remove the reminder: one alarm at an absolute moment, `at` is local YYYY-MM-DDTHH:MM.
+ * shortcut: replaces every alarm on the task, also ones from other clients, when the reminder is changed
+ */
+export function setReminder(raw: string, at: string): string {
+  let inAlarm = false
+  const lines = unfold(raw)
+    .split(/\r?\n/)
+    .filter((l) => {
+      if (/^BEGIN:VALARM/i.test(l)) inAlarm = true
+      const keep = !inAlarm
+      if (/^END:VALARM/i.test(l)) inAlarm = false
+      return l && keep
+    })
+  if (at)
+    lines.splice(
+      lines.findIndex((l) => /^END:VTODO/i.test(l)),
+      0,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Reminder',
+      `TRIGGER;VALUE=DATE-TIME:${stamp(new Date(at))}`,
+      'END:VALARM'
+    )
   return lines.join('\r\n') + '\r\n'
 }
 
@@ -363,7 +435,11 @@ export function complete(raw: string, now = new Date()): { raw: string; reschedu
       const z = m[2].endsWith('Z') ? 'Z' : ''
       return m[1] + d.replace(/-/g, '') + (tm ? `T${tm.replace(':', '')}00${z}` : '')
     })
-  return { raw: out.join('\r\n') + '\r\n', rescheduled: true }
+  let result = out.join('\r\n') + '\r\n'
+  // an absolute reminder keeps its distance to the due date; a relative one moves by itself
+  if (t.reminder && /^TRIGGER;VALUE=DATE-TIME/im.test(unfold(raw)))
+    result = setReminder(result, fromWall(wall(t.reminder) + wall(next) - wall(t.due)))
+  return { raw: result, rescheduled: true }
 }
 
 const open = (tasks: Task[]) => tasks.filter((t) => !t.completed)

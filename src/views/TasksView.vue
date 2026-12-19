@@ -1,6 +1,16 @@
 <template>
-  <main class="ext:flex ext:h-full">
-    <nav ref="nav" class="ext:w-64 ext:shrink-0 ext:overflow-y-auto ext:p-4">
+  <main class="ext:flex ext:h-full ext:flex-col ext:md:flex-row">
+    <button
+      class="ext:m-2 ext:self-start ext:rounded ext:border ext:px-3 ext:py-1 ext:md:hidden"
+      @click="menuOpen = !menuOpen"
+    >
+      {{ $gettext('Menu') }}
+    </button>
+    <nav
+      ref="nav"
+      class="ext:w-full ext:flex-1 ext:overflow-y-auto ext:p-4 ext:md:w-64 ext:md:flex-none ext:md:shrink-0"
+      :class="menuOpen ? '' : 'ext:hidden ext:md:block'"
+    >
       <input
         v-model="query"
         type="search"
@@ -112,8 +122,12 @@
         <button type="submit">{{ $gettext('Save project as template') }}</button>
       </form>
     </nav>
-    <section ref="scroller" class="ext:flex-1 ext:overflow-y-auto ext:p-4">
-      <div class="ext:mb-2 ext:flex ext:items-center ext:gap-4">
+    <section
+      ref="scroller"
+      class="ext:min-w-0 ext:flex-1 ext:overflow-y-auto ext:p-4"
+      :class="menuOpen ? 'ext:hidden ext:md:block' : ''"
+    >
+      <div class="ext:mb-2 ext:flex ext:flex-wrap ext:items-center ext:gap-x-4 ext:gap-y-1">
         <h1 class="ext:text-2xl ext:font-semibold">{{ title }}</h1>
         <button
           v-if="current && view === 'project'"
@@ -123,7 +137,7 @@
           {{ current.closed ? $gettext('Reopen project') : $gettext('Close project') }}
         </button>
       </div>
-      <div class="ext:mb-2 ext:flex ext:gap-2">
+      <div class="ext:mb-2 ext:flex ext:flex-wrap ext:gap-2">
         <button
           v-for="l in ['list', 'board', 'calendar'] as const"
           :key="l"
@@ -154,7 +168,7 @@
       <div v-if="layout === 'board'" class="ext:flex ext:gap-4 ext:overflow-x-auto">
         <div v-for="col in columns" :key="col.name" class="ext:w-64 ext:shrink-0">
           <h3 class="ext:mb-2 ext:font-semibold">{{ col.name || $gettext('No section') }}</h3>
-          <ul>
+          <ul class="ext:m-0 ext:p-0">
             <li
               v-for="t in col.tasks"
               :key="t.uid"
@@ -191,11 +205,11 @@
           </div>
         </div>
       </div>
-      <ul v-else>
+      <ul v-else class="ext:m-0 ext:p-0">
         <li
           v-for="{ task, depth } in rows"
           :key="task.uid"
-          class="ext:flex ext:items-center ext:gap-2 ext:py-1"
+          class="ext:flex ext:flex-wrap ext:items-center ext:gap-x-2 ext:py-1"
           :style="{ paddingLeft: depth * 1.5 + 'rem' }"
           :class="{
             'ext:border-t-2 ext:border-t-blue-500': over?.uid === task.uid && !over.after,
@@ -213,6 +227,7 @@
           >
           <input type="checkbox" :checked="task.completed" @change="toggle(task, $event)" />
           <span
+            class="ext:min-w-32 ext:flex-1"
             :class="{ 'ext:line-through ext:opacity-60': task.completed }"
             :style="{ color: priorityColor(task.priority) }"
             >{{ task.summary }}</span
@@ -370,6 +385,7 @@ const editor = ref<{
   subtask: string
 }>()
 const view = ref<'project' | 'today' | 'upcoming' | 'search' | 'filter'>('project')
+const menuOpen = ref(false) // phones only: the sidebar sits behind a Menu button
 const query = ref('')
 const allTasks = ref<Task[]>([])
 const dirOf = (href: string) => href.replace(/[^/]+$/, '')
@@ -550,6 +566,7 @@ async function dav(method: string, url: string, body: string, depth = '1') {
 }
 
 async function select(p: Project) {
+  menuOpen.value = false
   current.value = p
   view.value = 'project'
   query.value = ''
@@ -573,6 +590,7 @@ async function loadAll() {
 const refresh = () => (view.value === 'project' ? select(current.value!) : loadAll())
 
 async function showView(v: 'today' | 'upcoming') {
+  menuOpen.value = false
   view.value = v
   query.value = ''
   await loadAll()
@@ -596,6 +614,7 @@ async function persist() {
 }
 
 async function showFilter(f: { name: string; query: string }) {
+  menuOpen.value = false
   activeFilter.value = f
   view.value = 'filter'
   query.value = ''

@@ -413,6 +413,25 @@ test('filters and templates follow you to another device, the layout does not', 
 test.describe('on a phone', () => {
   test.use(phone)
 
+  test('the task list fits the screen and the project menu sits behind a button', async ({
+    page
+  }) => {
+    await openTasks(page)
+    const width = page.viewportSize()!.width
+    const edit = (await page.getByRole('button', { name: 'Edit' }).first().boundingBox())!
+    expect(edit.x + edit.width).toBeLessThanOrEqual(width)
+    const add = (await page.getByPlaceholder('Add task').boundingBox())!
+    expect(add.width).toBeGreaterThan(width * 0.6)
+    // top-level tasks line up with the content above them instead of hanging to the right
+    const handle = (await rowsOf(page).first().locator('.drag-handle').boundingBox())!
+    expect(handle.x - add.x).toBeLessThanOrEqual(12)
+    await expect(page.getByRole('button', { name: 'Errands' })).toBeHidden()
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('button', { name: 'Errands' }).click()
+    await expect(page.getByText('Pay rent')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Errands' })).toBeHidden()
+  })
+
   test('dragging with a finger reorders tasks', async ({ page }) => {
     await openTasks(page)
     const rows = rowsOf(page)

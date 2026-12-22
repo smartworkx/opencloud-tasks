@@ -80,7 +80,9 @@
           :key="p.href"
           class="ext:flex ext:items-center"
           :class="{
-            'ext:border-t-2 ext:border-t-blue-500': over?.uid === p.href && !over.after,
+            'ext:outline ext:outline-2 ext:outline-blue-500': over?.uid === p.href && over.into,
+            'ext:border-t-2 ext:border-t-blue-500':
+              over?.uid === p.href && !over.after && !over.into,
             'ext:border-b-2 ext:border-b-blue-500': over?.uid === p.href && over.after
           }"
           :data-href="p.href"
@@ -323,7 +325,7 @@
       </div>
       <ul v-else class="ext:m-0 ext:p-0">
         <li
-          v-for="{ task, depth } in rows"
+          v-for="{ task, depth, parent } in rows"
           :key="task.uid"
           class="ext:flex ext:flex-wrap ext:items-center ext:gap-x-2 ext:py-1"
           :style="{ paddingLeft: depth * 1.5 + 'rem' }"
@@ -343,6 +345,17 @@
             @pointerdown.prevent="startDrag(task.uid, 'task')"
             >⠿</span
           >
+          <button
+            v-if="view === 'project'"
+            class="ext:w-5"
+            :class="{ 'ext:invisible': !parent }"
+            :aria-expanded="!collapsed.includes(task.uid)"
+            :aria-label="$gettext('Subtasks')"
+            :title="$gettext('Show or hide subtasks')"
+            @click="toggleCollapsed(task.uid)"
+          >
+            {{ collapsed.includes(task.uid) ? '▸' : '▾' }}
+          </button>
           <input
             type="checkbox"
             :checked="task.completed"
@@ -354,7 +367,7 @@
             :class="{ 'ext:line-through ext:opacity-60': task.completed }"
             :style="{ color: priorityColor(task.priority) }"
             @click="toggleView(task)"
-            @dblclick="openEditor(task)"
+            @dblclick="openOn(task, '[data-title]')"
             >{{ task.summary }}</span
           >
           <span v-for="l in task.labels" :key="l" class="ext:text-sm ext:opacity-70">#{{ l }}</span>
@@ -395,7 +408,7 @@
             size="small"
             appearance="raw"
             :title="$gettext('Edit') + hint('edit')"
-            @click="openEditor(task)"
+            @click="openOn(task, '[data-title]')"
           >
             {{ $gettext('Edit') }}
           </oc-button>
@@ -413,15 +426,27 @@
           >
             <label
               >{{ $gettext('Title') }}
-              <input v-model="editor.summary" data-title class="ext:w-full ext:border" required />
+              <input
+                v-model="editor.summary"
+                data-title
+                class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                required
+              />
             </label>
             <label
               >{{ $gettext('Notes') }}
-              <textarea v-model="editor.description" class="ext:w-full ext:border" rows="3" />
+              <textarea
+                v-model="editor.description"
+                class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                rows="3"
+              />
             </label>
             <label
               >{{ $gettext('Priority') }}
-              <select v-model.number="editor.priority">
+              <select
+                v-model.number="editor.priority"
+                class="ext:block ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+              >
                 <option :value="1">{{ $gettext('P1 urgent') }}</option>
                 <option :value="5">{{ $gettext('P2 high') }}</option>
                 <option :value="9">{{ $gettext('P3 medium') }}</option>
@@ -430,7 +455,10 @@
             </label>
             <label
               >{{ $gettext('Labels') }}
-              <input v-model="editor.labels" class="ext:w-full ext:border" />
+              <input
+                v-model="editor.labels"
+                class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+              />
             </label>
             <oc-button
               v-if="!editor.reminder"
@@ -448,7 +476,7 @@
                   v-model="editor.reminder"
                   data-reminder
                   type="datetime-local"
-                  class="ext:w-full ext:border"
+                  class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
                 />
               </label>
               <oc-button size="small" class="ext:self-start" @click="editor.reminder = ''">
@@ -457,7 +485,10 @@
             </template>
             <label
               >{{ $gettext('Parent') }}
-              <select v-model="editor.parent">
+              <select
+                v-model="editor.parent"
+                class="ext:block ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+              >
                 <option value="">{{ $gettext('No parent') }}</option>
                 <option v-for="c in parentChoices(task)" :key="c.uid" :value="c.uid">
                   {{ c.summary }}
@@ -466,7 +497,10 @@
             </label>
             <label
               >{{ $gettext('Project') }}
-              <select v-model="editor.project">
+              <select
+                v-model="editor.project"
+                class="ext:block ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+              >
                 <option
                   v-for="p in projects.filter((x) => !x.closed)"
                   :key="p.href"
@@ -635,6 +669,7 @@ function stored<T>(key: string, init: T): Ref<T> {
 const filters = ref<{ name: string; query: string }[]>([])
 const templates = ref<Template[]>([])
 const layout = stored<'list' | 'board' | 'calendar'>('layout', 'list')
+const collapsed = stored<string[]>('collapsed', []) // uids of tasks with hidden subtasks
 const activeFilter = ref<{ name: string; query: string }>()
 const filterName = ref('')
 const filterQuery = ref('')
@@ -670,7 +705,7 @@ const tasks = ref<Task[]>([])
 const newTitle = ref('')
 const error = ref('')
 const dragUid = ref<string>()
-const over = ref<{ uid: string; after: boolean }>()
+const over = ref<{ uid: string; after: boolean; into?: boolean }>() // into: a task over a project
 
 const scroller = ref<HTMLElement>()
 const nav = ref<HTMLElement>()
@@ -687,11 +722,19 @@ function startDrag(id: string, kind: 'task' | 'project') {
   const move = (ev: PointerEvent) => {
     const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
     const row = el?.closest<HTMLElement>(`[data-${key}]`)
-    if (row) {
+    const inNav = kind === 'project' || !!nav.value?.contains(el)
+    if (kind === 'task' && inNav) {
+      const href = el?.closest<HTMLElement>('[data-href]')?.dataset.href
+      const p = projects.value.find((x) => x.href === href)
+      over.value =
+        p && !p.closed && p.href !== current.value?.href
+          ? { uid: p.href, after: false, into: true }
+          : undefined
+    } else if (row) {
       const r = row.getBoundingClientRect()
       over.value = { uid: row.dataset[key]!, after: ev.clientY > r.top + r.height / 2 }
     }
-    const area = (kind === 'task' ? scroller.value : nav.value) as HTMLElement | undefined
+    const area = (inNav ? nav.value : scroller.value) as HTMLElement | undefined
     const box = area?.getBoundingClientRect()
     if (box && ev.clientY < box.top + 50) area!.scrollBy(0, -12)
     if (box && ev.clientY > box.bottom - 50) area!.scrollBy(0, 12)
@@ -716,8 +759,19 @@ const visibleProjects = computed(() =>
 
 // completed tasks are hidden by default, like Todoist
 const rows = computed(() => {
-  if (view.value === 'project')
-    return nest(showCompleted.value ? tasks.value : tasks.value.filter((t) => !t.completed))
+  if (view.value === 'project') {
+    const all = nest(showCompleted.value ? tasks.value : tasks.value.filter((t) => !t.completed))
+    let hideBelow = Infinity // depth of the collapsed task we are under
+    return all
+      .map((r, i) => ({ ...r, parent: (all[i + 1]?.depth ?? 0) > r.depth }))
+      .filter(({ task, depth }) => {
+        if (depth > hideBelow) return false
+        // the board and calendar have no arrow to open a task again, so they show everything
+        const closed = layout.value === 'list' && collapsed.value.includes(task.uid)
+        hideBelow = closed ? depth : Infinity
+        return true
+      })
+  }
   const f =
     view.value === 'filter' ? parseFilter(activeFilter.value!.query, filterCtx()) : undefined
   const list =
@@ -732,7 +786,7 @@ const rows = computed(() => {
                 (a.priority || 10) - (b.priority || 10)
             )
         : dueView(allTasks.value, view.value)
-  return list.map((task) => ({ task, depth: 0 }))
+  return list.map((task) => ({ task, depth: 0, parent: false }))
 })
 const filterCtx = () => ({ now: new Date(), project: projectName })
 const shown = computed(() => rows.value.map((r) => r.task))
@@ -753,9 +807,15 @@ function toggleView(task: Task) {
   viewing.value = viewing.value === task.uid ? undefined : task.uid
 }
 
+function toggleCollapsed(uid: string) {
+  collapsed.value = collapsed.value.includes(uid)
+    ? collapsed.value.filter((u) => u !== uid)
+    : [...collapsed.value, uid]
+}
+
 function editCard(task: Task) {
   layout.value = 'list'
-  openEditor(task)
+  void openOn(task, '[data-title]')
 }
 const title = computed(
   () =>
@@ -1040,6 +1100,17 @@ function openEditor(task: Task) {
   }
 }
 
+// Moves the task with everything below it; the new project has no parent for it.
+async function moveToProject(task: Task, raw: string, project: string) {
+  const moving = subtree(task)
+  for (const t of moving)
+    await makeRequest('PUT', `${origin}${project}${t.uid}.ics`, {
+      data: t === task ? setParent(raw, '') : t.raw,
+      headers: { 'Content-Type': 'text/calendar' }
+    })
+  for (const t of moving) await makeRequest('DELETE', origin + t.href)
+}
+
 async function saveEditor(task: Task) {
   const e = editor.value!
   const ok = await run(async () => {
@@ -1060,15 +1131,7 @@ async function saveEditor(task: Task) {
       if (e.parent !== task.parent) raw = setParent(raw, e.parent)
       await putRaw(task, raw)
     } else {
-      // move the task with everything below it; the new project has no parent for it
-      const moving = subtree(task)
-      raw = setParent(raw, '')
-      for (const t of moving)
-        await makeRequest('PUT', `${origin}${e.project}${t.uid}.ics`, {
-          data: t === task ? raw : t.raw,
-          headers: { 'Content-Type': 'text/calendar' }
-        })
-      for (const t of moving) await makeRequest('DELETE', origin + t.href)
+      await moveToProject(task, raw, e.project)
     }
     await refresh()
     return true
@@ -1149,9 +1212,18 @@ async function saveDue(task: Task, date: string, time: string) {
 
 async function drop(targetUid: string) {
   const uid = dragUid.value
-  const after = over.value?.after ?? false
+  const { after = false, into = false } = over.value ?? {}
   dragUid.value = over.value = undefined
   if (!uid) return
+  if (into) {
+    const task = tasks.value.find((t) => t.uid === uid)
+    if (task)
+      await run(async () => {
+        await moveToProject(task, task.raw, targetUid)
+        await refresh()
+      })
+    return
+  }
   await run(async () => {
     // shortcut: one PUT per changed task, no If-Match; fine for a single editor
     for (const { task, order } of reorder(tasks.value, uid, targetUid, after)) {
@@ -1311,6 +1383,12 @@ function move(to: 'first' | 'last' | number) {
 }
 
 async function openOn(task: Task, selector: string, prepare?: () => void) {
+  // open the tasks above it, or the editor stays hidden (from the board or calendar)
+  for (let t: Task | undefined = task; t?.parent;) {
+    const up: string = t.parent
+    collapsed.value = collapsed.value.filter((u) => u !== up)
+    t = pool(task).find((x) => x.uid === up)
+  }
   openEditor(task)
   prepare?.()
   await focusIn(`[data-uid="${task.uid}"] ${selector}`)

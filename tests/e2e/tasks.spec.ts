@@ -450,6 +450,43 @@ test('a click on a task shows its notes until Esc, a double click opens the edit
   await task.getByText('Call the plumber').dblclick()
   await expect(page.getByLabel('Title')).toHaveValue('Call the plumber')
   await expect(page.locator('[data-notes]')).toHaveCount(0)
+  await expect(page.getByLabel('Title')).toBeFocused()
+  await page.keyboard.type('Call the electrician')
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Title')).toHaveCount(0)
+  await page.reload()
+  await expect(row(page, 'Call the electrician')).toBeVisible()
+})
+
+test('dragging a task onto a project moves it there with its subtasks', async ({ page }) => {
+  await openTasks(page)
+  await row(page, 'Buy groceries')
+    .locator('.drag-handle')
+    .dragTo(page.locator('nav li', { hasText: 'Errands' }))
+  await expect(row(page, 'Buy groceries')).toHaveCount(0)
+  await expect(row(page, 'Milk')).toHaveCount(0)
+  await page.locator('nav').getByRole('button', { name: 'Errands', exact: true }).click()
+  await expect(row(page, 'Buy groceries')).toHaveCount(1)
+  await expect(row(page, 'Milk')).not.toHaveCSS('padding-left', '0px')
+})
+
+test('collapses subtasks, also after reload, and opens them again', async ({ page }) => {
+  await openTasks(page)
+  const arrow = row(page, 'Buy groceries').getByRole('button', { name: 'Subtasks', exact: true })
+  await arrow.click()
+  await expect(row(page, 'Milk')).toHaveCount(0)
+  await expect(row(page, 'Call the plumber')).toHaveCount(1)
+  await page.reload()
+  await expect(row(page, 'Buy groceries')).toHaveCount(1)
+  await expect(row(page, 'Milk')).toHaveCount(0)
+  // editing a hidden subtask from the board shows it again
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await page.getByText('Milk', { exact: true }).dblclick()
+  await expect(page.getByLabel('Title')).toHaveValue('Milk')
+  await page.keyboard.press('Escape')
+  await arrow.click()
+  await arrow.click()
+  await expect(row(page, 'Milk')).toHaveCount(1)
 })
 
 test('moves a project to someday as one task, and converts it back', async ({ page }) => {

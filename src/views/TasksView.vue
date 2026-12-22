@@ -176,18 +176,34 @@
           {{ $gettext('Edit project') }}
         </oc-button>
         <oc-button
-          v-if="
-            current &&
-            view === 'project' &&
-            !current.closed &&
-            !['inbox', 'someday'].includes(current.name.toLowerCase())
-          "
+          v-if="current && view === 'project' && !current.closed && otherProjects.length"
           size="small"
-          @click="moveToSomeday(current)"
+          @click="convertTo = ''"
         >
-          {{ $gettext('Move to someday') }}
+          {{ $gettext('Convert to task') }}
         </oc-button>
       </div>
+      <form
+        v-if="current && convertTo !== undefined && view === 'project'"
+        class="ext:mb-4 ext:flex ext:flex-wrap ext:items-end ext:gap-2"
+        @submit.prevent="convertToTask(current)"
+      >
+        <label
+          >{{ $gettext('Make this project one task in') }}
+          <select
+            v-model="convertTo"
+            required
+            class="ext:block ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+          >
+            <option value="" disabled>{{ $gettext('Choose a project') }}</option>
+            <option v-for="p in otherProjects" :key="p.href" :value="p.href">{{ p.name }}</option>
+          </select>
+        </label>
+        <oc-button size="small" submit="submit" appearance="filled">{{
+          $gettext('Convert')
+        }}</oc-button>
+        <oc-button size="small" @click="convertTo = undefined">{{ $gettext('Cancel') }}</oc-button>
+      </form>
       <form
         v-if="projectForm && view === 'project'"
         data-project-form
@@ -657,6 +673,7 @@ const showCompleted = ref(false)
 const showClosed = ref(false)
 const editing = ref<string>()
 const projectForm = ref<{ name: string; goal: string }>()
+const convertTo = ref<string>() // href of the chosen project, '' while none is chosen, undefined when the form is closed
 const viewing = ref<string>() // the task whose notes are shown
 const editor = ref<{
   uid: string
@@ -867,10 +884,16 @@ const parentChoices = (t: Task) => {
   const below = new Set(subtree(t).map((x) => x.uid))
   return pool(t).filter((x) => !below.has(x.uid) && !x.completed)
 }
-// goals in someday belong to the parked projects
+const otherProjects = computed(() =>
+  projects.value.filter((p) => !p.closed && p.href !== current.value?.href)
+)
+// only at the top level: a goal below a task belongs to a project that was converted to that task
 const goal = computed(() =>
-  view.value === 'project' && current.value?.name.toLowerCase() !== 'someday'
-    ? tasks.value.find((t) => !t.completed && t.labels.includes('goal'))
+  view.value === 'project'
+    ? tasks.value.find(
+        (t) =>
+          !t.completed && t.labels.includes('goal') && !tasks.value.some((x) => x.uid === t.parent)
+      )
     : undefined
 )
 const priorityColor = (p: number) =>
@@ -895,7 +918,7 @@ async function dav(method: string, url: string, body: string, depth = '1') {
 
 async function select(p: Project) {
   menuOpen.value = false
-  if (p.href !== current.value?.href) projectForm.value = undefined
+  if (p.href !== current.value?.href) projectForm.value = convertTo.value = undefined
   current.value = p
   view.value = 'project'
   query.value = ''
@@ -1175,7 +1198,14 @@ async function convertToProject(task: Task) {
   if (!p) return
   e.project = p.href
   await saveEditor(task)
-  if (editor.value !== e) await select(p) // still open when the move failed
+  if (editor.value === e) return // still open when the move failed
+  await select(p)
+  const goals = tasks.value.filter((t) => t.parent === task.uid && t.labels.includes('goal'))
+  if (!goals.length) return
+  await run(async () => {
+    for (const t of goals) await putRaw(t, setParent(t.raw, '')) // it is the goal of the project again
+    await refresh()
+  })
 }
 
 async function addSubtask(task: Task) {
@@ -1304,23 +1334,21 @@ async function saveProject() {
   })
 }
 
-// The project becomes one task in the someday list, with all its tasks below it. Convert to project brings it back.
-async function moveToSomeday(project: Project) {
-  const someday =
-    projects.value.find((p) => !p.closed && p.name.toLowerCase() === 'someday') ??
-    (await createProject('someday'))
-  if (!someday) return
+// The project becomes one task in the chosen project, with all its tasks below it. Convert to project brings it back.
+async function convertToTask(project: Project) {
+  const target = otherProjects.value.find((p) => p.href === convertTo.value)
+  if (!target) return
   await run(async () => {
     const load = async (p: Project) =>
       parseTasks(await dav('REPORT', origin + p.href, REPORT_TASKS))
     const put = (uid: string, data: string) =>
-      makeRequest('PUT', `${origin}${someday.href}${uid}.ics`, {
+      makeRequest('PUT', `${origin}${target.href}${uid}.ics`, {
         data,
         headers: { 'Content-Type': 'text/calendar' }
       })
     const moving = await load(project)
     const uids = new Set(moving.map((t) => t.uid))
-    const order = Math.max(0, ...(await load(someday)).map((t) => t.order)) + 1
+    const order = Math.max(0, ...(await load(target)).map((t) => t.order)) + 1
     const top = crypto.randomUUID()
     await put(top, newTaskIcs(top, project.name, order))
     for (const t of moving) await put(t.uid, uids.has(t.parent) ? t.raw : setParent(t.raw, top))
@@ -1328,7 +1356,7 @@ async function moveToSomeday(project: Project) {
     for (const t of moving) await makeRequest('DELETE', origin + t.href)
     await dav('PROPPATCH', origin + project.href, projectClosedBody(true))
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
-    await select(someday)
+    await select(target)
   })
 }
 

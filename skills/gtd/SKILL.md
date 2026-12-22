@@ -43,6 +43,8 @@ Contexts: `home`, `supermarket`, `errand`, `call`. Do not invent others. Other l
 
 `inbox` and `someday` are not projects and have no goal. If one is missing, ask before creating it.
 
+**Parking a project** in `someday`: there is no tool for it, so ask the user to open the project in the extension and choose **Convert to task** with `someday` as the target. It becomes one task there, with its tasks and goal below it. **Convert to project** in the task editor brings it back. Before parking, propose removing contexts and due dates that no longer apply, otherwise its tasks keep showing up as next actions.
+
 ## Rules
 
 - Write only what the user agreed to. One "yes" may cover a batch you listed.

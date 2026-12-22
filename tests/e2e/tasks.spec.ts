@@ -438,6 +438,46 @@ test('edits the name and the goal of a project, kept after reload', async ({ pag
   await expect(rowsOf(page)).toHaveCount(1) // the goal was changed, not added again
 })
 
+test('a click on a task shows its notes until Esc, a double click opens the editor', async ({
+  page
+}) => {
+  await openTasks(page)
+  const task = row(page, 'Call the plumber')
+  await task.getByText('Call the plumber').click()
+  await expect(task).toContainText('No notes')
+  await page.keyboard.press('Escape')
+  await expect(task).not.toContainText('No notes')
+  await task.getByText('Call the plumber').dblclick()
+  await expect(page.getByLabel('Title')).toHaveValue('Call the plumber')
+  await expect(page.locator('[data-notes]')).toHaveCount(0)
+})
+
+test('moves a project to someday as one task, and converts it back', async ({ page }) => {
+  await openTasks(page)
+  await page.getByPlaceholder('New project').fill('Garden')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Garden', exact: true })).toBeVisible()
+  await page.getByPlaceholder('Add task').fill('Buy seeds')
+  await page.keyboard.press('Enter')
+  await expect(row(page, 'Buy seeds')).toBeVisible()
+  await page.getByRole('button', { name: 'Move to someday' }).click()
+  await expect(page.getByRole('heading', { name: 'someday', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Move to someday' })).toHaveCount(0)
+  await expect(navButton(page, 'Garden')).toHaveCount(0)
+  await page.reload()
+  await navButton(page, 'someday').click()
+  await expect(rowsOf(page)).toHaveCount(2)
+  await rowsOf(page)
+    .filter({ hasText: 'Garden' })
+    .getByRole('button', { name: 'Edit' })
+    .first()
+    .click()
+  await page.getByRole('button', { name: 'Convert to project' }).click()
+  await expect(page.getByRole('heading', { name: 'Garden', exact: true })).toBeVisible()
+  await expect(rowsOf(page)).toHaveCount(2)
+  await expect(row(page, 'Buy seeds')).toBeVisible()
+})
+
 test('creates a project', async ({ page }) => {
   await openTasks(page)
   await page.getByPlaceholder('New project').fill('Garden')

@@ -1,11 +1,12 @@
 <template>
   <main class="ext:flex ext:h-full ext:flex-col ext:md:flex-row">
-    <button
-      class="ext:m-2 ext:self-start ext:rounded ext:border ext:px-3 ext:py-1 ext:md:hidden"
+    <oc-button
+      size="small"
+      class="ext:m-2 ext:self-start ext:md:hidden"
       @click="menuOpen = !menuOpen"
     >
       {{ $gettext('Menu') }}
-    </button>
+    </oc-button>
     <nav
       ref="nav"
       class="ext:w-full ext:flex-1 ext:overflow-y-auto ext:p-4 ext:md:w-64 ext:md:flex-none ext:md:shrink-0"
@@ -42,9 +43,14 @@
           >
             {{ f.name }}
           </button>
-          <button :aria-label="$gettext('Delete filter') + ' ' + f.name" @click="removeFilter(f)">
+          <oc-button
+            size="small"
+            appearance="raw"
+            :aria-label="$gettext('Delete filter') + ' ' + f.name"
+            @click="removeFilter(f)"
+          >
             ×
-          </button>
+          </oc-button>
         </div>
       </div>
       <form class="ext:mb-4 ext:flex ext:flex-col ext:gap-1" @submit.prevent="addFilter">
@@ -58,7 +64,9 @@
           class="ext:border ext:px-2"
           :placeholder="$gettext('Filter query, e.g. p1 | overdue')"
         />
-        <button type="submit">{{ $gettext('Add filter') }}</button>
+        <oc-button size="small" submit="submit" appearance="filled">{{
+          $gettext('Add filter')
+        }}</oc-button>
       </form>
       <h2
         class="ext:mb-2 ext:text-lg ext:font-semibold"
@@ -92,15 +100,15 @@
           >
             {{ p.name }}
           </button>
-          <button
+          <oc-button
             v-if="!p.closed"
-            class="ext:px-2"
+            size="small"
             :title="$gettext('Add task')"
             :aria-label="$gettext('Add task to') + ' ' + p.name"
             @click="addTo(p)"
           >
             +
-          </button>
+          </oc-button>
         </li>
       </ul>
       <form class="ext:mt-2" @submit.prevent="addProject">
@@ -123,12 +131,14 @@
           >
             {{ tpl.name }}
           </button>
-          <button
+          <oc-button
+            size="small"
+            appearance="raw"
             :aria-label="$gettext('Delete template') + ' ' + tpl.name"
             @click="removeTemplate(tpl)"
           >
             ×
-          </button>
+          </oc-button>
         </div>
       </div>
       <form class="ext:flex ext:flex-col ext:gap-1" @submit.prevent="saveTemplate">
@@ -137,7 +147,9 @@
           class="ext:border ext:px-2"
           :placeholder="$gettext('Template name')"
         />
-        <button type="submit">{{ $gettext('Save project as template') }}</button>
+        <oc-button size="small" submit="submit" appearance="filled">{{
+          $gettext('Save project as template')
+        }}</oc-button>
       </form>
     </nav>
     <section
@@ -147,20 +159,32 @@
     >
       <div class="ext:mb-2 ext:flex ext:flex-wrap ext:items-center ext:gap-x-4 ext:gap-y-1">
         <h1 class="ext:text-2xl ext:font-semibold">{{ title }}</h1>
-        <button
+        <oc-button
           v-if="current && view === 'project'"
-          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
+          size="small"
           @click="setClosed(current, !current.closed)"
         >
           {{ current.closed ? $gettext('Reopen project') : $gettext('Close project') }}
-        </button>
-        <button
+        </oc-button>
+        <oc-button
           v-if="current && view === 'project'"
-          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
+          size="small"
           @click="projectForm = { name: current.name, goal: goal?.summary ?? '' }"
         >
           {{ $gettext('Edit project') }}
-        </button>
+        </oc-button>
+        <oc-button
+          v-if="
+            current &&
+            view === 'project' &&
+            !current.closed &&
+            !['inbox', 'someday'].includes(current.name.toLowerCase())
+          "
+          size="small"
+          @click="moveToSomeday(current)"
+        >
+          {{ $gettext('Move to someday') }}
+        </oc-button>
       </div>
       <form
         v-if="projectForm && view === 'project'"
@@ -182,31 +206,37 @@
           />
         </label>
         <div class="ext:flex ext:gap-2">
-          <button type="submit">{{ $gettext('Save') }}</button>
-          <button type="button" @click="projectForm = undefined">{{ $gettext('Cancel') }}</button>
+          <oc-button size="small" submit="submit" appearance="filled">{{
+            $gettext('Save')
+          }}</oc-button>
+          <oc-button size="small" @click="projectForm = undefined">{{
+            $gettext('Cancel')
+          }}</oc-button>
         </div>
       </form>
       <p v-else-if="goal" data-goal class="ext:mb-2">{{ goal.summary }}</p>
       <div class="ext:mb-2 ext:flex ext:flex-wrap ext:gap-2">
-        <button
+        <oc-button
           v-for="l in ['list', 'board', 'calendar'] as const"
           :key="l"
-          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
-          :class="{ 'ext:font-semibold': layout === l }"
+          size="small"
+          :appearance="layout === l ? 'filled' : 'outline'"
+          :aria-pressed="layout === l"
           @click="layout = l"
         >
           {{
             { list: $gettext('List'), board: $gettext('Board'), calendar: $gettext('Calendar') }[l]
           }}
-        </button>
-        <button
-          class="ext:hidden ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm ext:md:inline-block"
+        </oc-button>
+        <oc-button
+          size="small"
+          class="ext:hidden ext:md:inline-block"
           :aria-label="$gettext('Keyboard shortcuts')"
           :title="$gettext('Keyboard shortcuts') + hint('help')"
           @click="helpOpen = true"
         >
           ?
-        </button>
+        </oc-button>
       </div>
       <label
         v-if="view === 'project'"
@@ -236,17 +266,24 @@
               class="ext:flex ext:flex-wrap ext:items-center ext:gap-2 ext:py-1"
             >
               <input type="checkbox" :checked="t.completed" @change="toggle(t, $event)" />
-              <span :style="{ color: priorityColor(t.priority) }">{{ t.summary }}</span>
-              <button
-                class="ext:text-sm ext:opacity-70"
+              <span
+                class="ext:cursor-pointer"
+                :style="{ color: priorityColor(t.priority) }"
+                @click="toggleView(t)"
+                @dblclick="editCard(t)"
+                >{{ t.summary }}</span
+              >
+              <oc-button
+                size="small"
+                appearance="raw"
                 :aria-expanded="viewing === t.uid"
-                @click="viewing = viewing === t.uid ? undefined : t.uid"
+                @click="toggleView(t)"
               >
                 {{ $gettext('View') }}
-              </button>
-              <button class="ext:text-sm ext:opacity-70" @click="editCard(t)">
+              </oc-button>
+              <oc-button size="small" appearance="raw" @click="editCard(t)">
                 {{ $gettext('Edit') }}
-              </button>
+              </oc-button>
               <p
                 v-if="viewing === t.uid"
                 data-notes
@@ -260,9 +297,13 @@
       </div>
       <div v-else-if="layout === 'calendar'">
         <div class="ext:mb-2 ext:flex ext:items-center ext:gap-2">
-          <button :aria-label="$gettext('Previous month')" @click="shiftMonth(-1)">‹</button>
+          <oc-button size="small" :aria-label="$gettext('Previous month')" @click="shiftMonth(-1)"
+            >‹</oc-button
+          >
           <strong>{{ monthTitle }}</strong>
-          <button :aria-label="$gettext('Next month')" @click="shiftMonth(1)">›</button>
+          <oc-button size="small" :aria-label="$gettext('Next month')" @click="shiftMonth(1)"
+            >›</oc-button
+          >
         </div>
         <div class="ext:grid ext:grid-cols-7 ext:gap-1">
           <div
@@ -309,9 +350,11 @@
             @change="toggle(task, $event)"
           />
           <span
-            class="ext:min-w-32 ext:flex-1"
+            class="ext:min-w-32 ext:flex-1 ext:cursor-pointer"
             :class="{ 'ext:line-through ext:opacity-60': task.completed }"
             :style="{ color: priorityColor(task.priority) }"
+            @click="toggleView(task)"
+            @dblclick="openEditor(task)"
             >{{ task.summary }}</span
           >
           <span v-for="l in task.labels" :key="l" class="ext:text-sm ext:opacity-70">#{{ l }}</span>
@@ -332,28 +375,30 @@
               :value="task.due.slice(11, 16)"
               @change="saveDue(task, task.due.slice(0, 10), inputValue($event))"
             />
-            <button v-if="task.due" class="ext:text-sm" @click="saveDue(task, '', '')">
+            <oc-button v-if="task.due" size="small" @click="saveDue(task, '', '')">
               {{ $gettext('Clear date') }}
-            </button>
-            <button class="ext:text-sm" @click="editing = undefined">{{ $gettext('Done') }}</button>
+            </oc-button>
+            <oc-button size="small" @click="editing = undefined">{{ $gettext('Done') }}</oc-button>
           </template>
-          <button v-else class="ext:text-sm ext:opacity-70" @click="editing = task.uid">
+          <oc-button v-else size="small" appearance="raw" @click="editing = task.uid">
             {{ task.due ? task.due.replace('T', ' ') : $gettext('Set date') }}
-          </button>
-          <button
-            class="ext:text-sm ext:opacity-70"
+          </oc-button>
+          <oc-button
+            size="small"
+            appearance="raw"
             :aria-expanded="viewing === task.uid"
-            @click="viewing = viewing === task.uid ? undefined : task.uid"
+            @click="toggleView(task)"
           >
             {{ $gettext('View') }}
-          </button>
-          <button
-            class="ext:text-sm ext:opacity-70"
+          </oc-button>
+          <oc-button
+            size="small"
+            appearance="raw"
             :title="$gettext('Edit') + hint('edit')"
             @click="openEditor(task)"
           >
             {{ $gettext('Edit') }}
-          </button>
+          </oc-button>
           <p
             v-if="viewing === task.uid"
             data-notes
@@ -387,15 +432,15 @@
               >{{ $gettext('Labels') }}
               <input v-model="editor.labels" class="ext:w-full ext:border" />
             </label>
-            <button
+            <oc-button
               v-if="!editor.reminder"
-              type="button"
-              class="ext:self-start ext:text-sm"
+              size="small"
+              class="ext:self-start"
               :title="$gettext('Add reminder') + hint('reminder')"
               @click="editor.reminder = nowLocal()"
             >
               {{ $gettext('Add reminder') }}
-            </button>
+            </oc-button>
             <template v-else>
               <label
                 >{{ $gettext('Reminder') }}
@@ -406,13 +451,9 @@
                   class="ext:w-full ext:border"
                 />
               </label>
-              <button
-                type="button"
-                class="ext:self-start ext:text-sm"
-                @click="editor.reminder = ''"
-              >
+              <oc-button size="small" class="ext:self-start" @click="editor.reminder = ''">
                 {{ $gettext('Clear reminder') }}
-              </button>
+              </oc-button>
             </template>
             <label
               >{{ $gettext('Parent') }}
@@ -442,27 +483,31 @@
                 class="ext:flex-1 ext:border"
                 :aria-label="$gettext('New subtask')"
               />
-              <button
-                type="button"
+              <oc-button
+                size="small"
                 :title="$gettext('Add subtask') + hint('subtask')"
                 @click="addSubtask(task)"
               >
                 {{ $gettext('Add subtask') }}
-              </button>
+              </oc-button>
             </div>
             <div class="ext:flex ext:gap-2">
-              <button type="submit">{{ $gettext('Save') }}</button>
-              <button type="button" @click="editor = undefined">{{ $gettext('Cancel') }}</button>
-              <button
-                type="button"
+              <oc-button size="small" submit="submit" appearance="filled">{{
+                $gettext('Save')
+              }}</oc-button>
+              <oc-button size="small" @click="editor = undefined">{{
+                $gettext('Cancel')
+              }}</oc-button>
+              <oc-button
+                size="small"
                 :title="$gettext('Delete') + hint('delete')"
                 @click="remove(task)"
               >
                 {{ $gettext('Delete') }}
-              </button>
-              <button type="button" @click="convertToProject(task)">
+              </oc-button>
+              <oc-button size="small" @click="convertToProject(task)">
                 {{ $gettext('Convert to project') }}
-              </button>
+              </oc-button>
             </div>
           </form>
         </li>
@@ -703,6 +748,11 @@ function shiftMonth(n: number) {
   const d = new Date(cal.value.year, cal.value.month + n)
   cal.value = { year: d.getFullYear(), month: d.getMonth() }
 }
+// a double click also fires two clicks: the notes open and close again, and the editor opens
+function toggleView(task: Task) {
+  viewing.value = viewing.value === task.uid ? undefined : task.uid
+}
+
 function editCard(task: Task) {
   layout.value = 'list'
   openEditor(task)
@@ -1155,6 +1205,34 @@ async function saveProject() {
   })
 }
 
+// The project becomes one task in the someday list, with all its tasks below it. Convert to project brings it back.
+async function moveToSomeday(project: Project) {
+  const someday =
+    projects.value.find((p) => !p.closed && p.name.toLowerCase() === 'someday') ??
+    (await createProject('someday'))
+  if (!someday) return
+  await run(async () => {
+    const load = async (p: Project) =>
+      parseTasks(await dav('REPORT', origin + p.href, REPORT_TASKS))
+    const put = (uid: string, data: string) =>
+      makeRequest('PUT', `${origin}${someday.href}${uid}.ics`, {
+        data,
+        headers: { 'Content-Type': 'text/calendar' }
+      })
+    const moving = await load(project)
+    const uids = new Set(moving.map((t) => t.uid))
+    const order = Math.max(0, ...(await load(someday)).map((t) => t.order)) + 1
+    const top = crypto.randomUUID()
+    await put(top, newTaskIcs(top, project.name, order))
+    for (const t of moving) await put(t.uid, uids.has(t.parent) ? t.raw : setParent(t.raw, top))
+    // only after every copy is saved
+    for (const t of moving) await makeRequest('DELETE', origin + t.href)
+    await dav('PROPPATCH', origin + project.href, projectClosedBody(true))
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    await select(someday)
+  })
+}
+
 async function setClosed(project: Project, closed: boolean) {
   const ok = await run(async () => {
     await dav('PROPPATCH', origin + project.href, projectClosedBody(closed))
@@ -1294,6 +1372,7 @@ function onKey(e: KeyboardEvent) {
     if (helpOpen.value) helpOpen.value = false
     else if (editor.value) editor.value = undefined
     else if (typing) (e.target as HTMLElement).blur()
+    else if (viewing.value) viewing.value = undefined
     else selected.value = undefined
     keyBuffer = ''
     return

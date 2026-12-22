@@ -23,11 +23,3 @@ claude mcp add opencloud-tasks --scope user \
 The token is an OpenCloud app token; the server needs app authentication enabled (`PROXY_ENABLE_APP_AUTH=true` and the `auth-app` service).
 
 Against the local dev stack: `CALDAV_URL=https://localhost:9200/caldav/`, user and token `admin`, plus `NODE_TLS_REJECT_UNAUTHORIZED=0` for its self-signed certificate (never set that for a real server).
-
-## GTD skill
-
-[skills/gtd](skills/gtd/SKILL.md) uses the MCP server for Getting Things Done: clarify the inbox, define project goals, weekly review and "what now?". Install it for Claude Code by copying or linking the folder, then ask for a weekly review or type `/gtd`:
-
-```sh
-ln -s "$PWD/skills/gtd" ~/.claude/skills/gtd
-```

@@ -30,7 +30,7 @@ Dates are `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`. There is no tool to delete a task 
 
 | GTD                                               | In opencloud-tasks                                                                                   |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Inbox                                             | List `todo`                                                                                          |
+| inbox                                             | List `inbox`                                                                                         |
 | Project: an outcome that takes more than one step | A list, named after the outcome                                                                      |
 | Goal of a project                                 | One task in that list with label `goal`                                                              |
 | Someday/maybe                                     | List `someday`                                                                                       |
@@ -41,7 +41,7 @@ Dates are `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`. There is no tool to delete a task 
 
 Contexts: `home`, `supermarket`, `errand`, `laptop`, `call`. Do not invent others. Other labels (such as old section names): keep them, but they are not contexts.
 
-`todo` and `someday` are not projects and have no goal. If one is missing, ask before creating it.
+`inbox` and `someday` are not projects and have no goal. If one is missing, ask before creating it.
 
 ## Rules
 
@@ -66,21 +66,21 @@ A goal task is never a next action: it has no context label. Complete it just be
 
 ## Clarify
 
-Go through the open tasks in `todo` (`list_tasks` with `project: "todo"`), oldest `created` first. Per item, give one proposal with title, context and destination, and wait for the answer. If several items are obvious, propose them together.
+Go through the open tasks in `inbox` (`list_tasks` with `project: "inbox"`), oldest `created` first. Per item, give one proposal with title, context and destination, and wait for the answer. If several items are obvious, propose them together.
 
 1. **Not actionable?** Move it to `someday`, or drop it: `complete_task`. For a repeating task, ask the user to delete it in the extension, because completing only moves it to the next date.
 2. **More than one step?** Find the matching open project, or create one. No goal yet: define it first. Move the item there and make the first step the next action.
 3. **Under two minutes?** Suggest doing it now, then complete it.
 4. **Someone else's move?** Label it `waiting` and fill in who and since when.
-5. **Otherwise** give it a context. A single action without a project stays in `todo`; its context shows it has been clarified.
+5. **Otherwise** give it a context. A single action without a project stays in `inbox`; its context shows it has been clarified.
 
-The inbox is empty when every open task in `todo` has a context or `waiting`. Skip those on the next run.
+The inbox is empty when every open task in `inbox` has a context or `waiting`. Skip those on the next run.
 
 ## Weekly review
 
 First collect everything with `list_projects` and `list_tasks`, then go through the phases. Show only what needs a decision, not whole lists.
 
-1. **Get clear.** Ask what is still on the user's mind and add it to `todo`. Then run Clarify.
+1. **Get clear.** Ask what is still on the user's mind and add it to `inbox`. Then run Clarify.
 2. **Get current.**
    - Overdue tasks (`filter: "overdue"`): do, change the date, or drop?
    - Next actions: is any of them done or no longer relevant?

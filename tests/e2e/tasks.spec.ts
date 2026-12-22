@@ -511,7 +511,7 @@ test('collapses subtasks, also after reload, and opens them again', async ({ pag
   await expect(row(page, 'Milk')).toHaveCount(1)
 })
 
-test('moves a project to someday as one task, and converts it back', async ({ page }) => {
+test('converts a project to one task in another project, and back', async ({ page }) => {
   await openTasks(page)
   await page.getByPlaceholder('New project').fill('Garden')
   await page.keyboard.press('Enter')
@@ -523,14 +523,17 @@ test('moves a project to someday as one task, and converts it back', async ({ pa
   await page.getByLabel('Labels').fill('goal')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.locator('[data-goal]')).toHaveText('Buy seeds')
-  await page.getByRole('button', { name: 'Move to someday' }).click()
-  await expect(page.getByRole('heading', { name: 'someday', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Move to someday' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Convert to task' }).click()
+  const target = page.getByLabel('Make this project one task in')
+  await expect(target.getByRole('option', { name: 'Garden' })).toHaveCount(0)
+  await target.selectOption('Errands')
+  await page.getByRole('button', { name: 'Convert', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Errands', exact: true })).toBeVisible()
   await expect(navButton(page, 'Garden')).toHaveCount(0)
   await page.reload()
-  await navButton(page, 'someday').click()
-  await expect(rowsOf(page)).toHaveCount(2)
-  await expect(page.locator('[data-goal]')).toHaveCount(0) // a parked goal is not the goal of someday
+  await navButton(page, 'Errands').click()
+  await expect(rowsOf(page)).toHaveCount(5) // three of its own
+  await expect(page.locator('[data-goal]')).toHaveCount(0) // it is not the goal of this project
   await rowsOf(page)
     .filter({ hasText: 'Garden' })
     .getByRole('button', { name: 'Edit' })

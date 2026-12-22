@@ -65,7 +65,7 @@ test('dragging a task by its handle changes the order and keeps it after reload'
 
 test('dragging a project changes the project order and keeps it after reload', async ({ page }) => {
   await openTasks(page)
-  const names = page.locator('nav li button')
+  const names = page.locator('nav li [data-project]')
   await expect(names.nth(0)).toContainText('Personal Calendar')
   await expect(names.nth(1)).toContainText('Errands')
   await page
@@ -136,7 +136,7 @@ test('closing a project hides it, show closed lists it, reopening brings it back
   page
 }) => {
   await openTasks(page)
-  const names = page.locator('nav li button')
+  const names = page.locator('nav li [data-project]')
   await page.locator('nav li button', { hasText: 'Errands' }).click()
   await page.getByRole('button', { name: 'Close project' }).click()
   await expect(names.filter({ hasText: 'Errands' })).toHaveCount(0)
@@ -189,6 +189,40 @@ test('edits title, notes and priority, kept after reload', async ({ page }) => {
     .click()
   await expect(page.getByLabel('Notes')).toHaveValue('about the fuse box')
   await expect(page.getByLabel('Priority')).toHaveValue('1')
+})
+
+test('View shows and hides the notes of a task, in the list and on the board', async ({ page }) => {
+  await openTasks(page)
+  const row = rowsOf(page).filter({ hasText: 'Call the plumber' })
+  await row.getByRole('button', { name: 'View' }).click()
+  await expect(row).toContainText('No notes')
+  await row.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Notes').fill('about the leaking tap')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(row.locator('[data-notes]')).toHaveText('about the leaking tap')
+  await row.getByRole('button', { name: 'View' }).click()
+  await expect(row).not.toContainText('about the leaking tap')
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await row.getByRole('button', { name: 'View' }).click()
+  await expect(row.locator('[data-notes]')).toHaveText('about the leaking tap')
+})
+
+test('a project shows its goal under the title, other projects do not', async ({ page }) => {
+  await openTasks(page)
+  const goal = page.locator('[data-goal]')
+  await expect(goal).toHaveCount(0)
+  await rowsOf(page)
+    .filter({ hasText: 'Plan holiday' })
+    .getByRole('button', { name: 'Edit' })
+    .click()
+  await page.getByLabel('Labels').fill('goal')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(goal).toHaveText('Plan holiday')
+  await page.locator('nav li button', { hasText: 'Errands' }).click()
+  await expect(page.getByText('Pay rent')).toBeVisible()
+  await expect(goal).toHaveCount(0)
+  await page.locator('nav li button', { hasText: 'Personal Calendar' }).click()
+  await expect(goal).toHaveText('Plan holiday')
 })
 
 test('deleting a task removes it for good', async ({ page }) => {
@@ -248,11 +282,26 @@ test('moves a task to another project', async ({ page }) => {
   await page.getByLabel(/^Project/).selectOption({ label: 'Errands' })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row(page, 'Call the plumber')).toHaveCount(0)
-  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Errands', exact: true }).click()
   await expect(row(page, 'Call the plumber')).toHaveCount(1)
   await page.reload()
-  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Errands', exact: true }).click()
   await expect(row(page, 'Call the plumber')).toHaveCount(1)
+})
+
+test('converts a task to a project, with its subtasks', async ({ page }) => {
+  await openTasks(page)
+  await rowsOf(page)
+    .filter({ hasText: 'Buy groceries' })
+    .getByRole('button', { name: 'Edit' })
+    .click()
+  await page.getByRole('button', { name: 'Convert to project' }).click()
+  await expect(page.getByRole('heading', { name: 'Buy groceries', exact: true })).toBeVisible()
+  await expect(rowsOf(page)).toHaveCount(3)
+  await expect(rowsOf(page).filter({ hasText: 'Milk' })).toHaveCount(1)
+  await page.locator('nav li [data-project]', { hasText: 'Personal Calendar' }).click()
+  await expect(rowsOf(page).filter({ hasText: 'Call the plumber' })).toHaveCount(1)
+  await expect(rowsOf(page)).toHaveCount(2)
 })
 
 test('labels show on the row and can be searched', async ({ page }) => {
@@ -268,12 +317,12 @@ test('labels show on the row and can be searched', async ({ page }) => {
 
 test('completing a repeating task moves its date and keeps it open', async ({ page }) => {
   await openTasks(page)
-  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Errands', exact: true }).click()
   await row(page, 'Pay rent').locator('input[type=checkbox]').check()
   await expect(row(page, 'Pay rent')).toContainText('2099-02-15')
   await expect(row(page, 'Pay rent').locator('input[type=checkbox]')).not.toBeChecked()
   await page.reload()
-  await page.locator('nav').getByRole('button', { name: 'Errands' }).click()
+  await page.locator('nav').getByRole('button', { name: 'Errands', exact: true }).click()
   await expect(row(page, 'Pay rent')).toContainText('2099-02-15')
 })
 
@@ -352,13 +401,52 @@ test('calendar layout shows a task on its due date', async ({ page }) => {
   await expect(page.locator(`[data-date="${localDay()}"]`)).toContainText('Call the plumber')
 })
 
+test('the plus next to a project adds a task to that project', async ({ page }) => {
+  await openTasks(page)
+  await page.getByRole('button', { name: 'Add task to Errands' }).click()
+  await expect(page.getByPlaceholder('Add task')).toBeFocused()
+  await page.keyboard.type('Return the parcel')
+  await page.keyboard.press('Enter')
+  await expect(rowsOf(page).filter({ hasText: 'Return the parcel' })).toHaveCount(1)
+  await expect(rowsOf(page).filter({ hasText: 'Pay rent' })).toHaveCount(1)
+  await page.locator('nav li [data-project]', { hasText: 'Personal Calendar' }).click()
+  await expect(rowsOf(page).filter({ hasText: 'Buy groceries' })).toHaveCount(1)
+  await expect(rowsOf(page).filter({ hasText: 'Return the parcel' })).toHaveCount(0)
+})
+
+test('edits the name and the goal of a project, kept after reload', async ({ page }) => {
+  await openTasks(page)
+  // a project of its own: the seed resets tasks, not the names of the seeded projects
+  await page.getByPlaceholder('New project').fill('Garden')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Garden', exact: true })).toBeVisible()
+  const save = async (name: string, goal: string) => {
+    await page.getByRole('button', { name: 'Edit project' }).click()
+    const form = page.locator('[data-project-form]')
+    await form.getByLabel('Project name').fill(name)
+    await form.getByLabel('Goal').fill(goal)
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(form).toHaveCount(0)
+  }
+  await save('Garden & shed', 'Done when: the shed is painted')
+  await expect(page.locator('[data-goal]')).toHaveText('Done when: the shed is painted')
+  await save('Garden & shed', 'Done when: the shed is green')
+  await page.reload()
+  await page.locator('nav li [data-project]', { hasText: 'Garden & shed' }).click()
+  await expect(page.getByRole('heading', { name: 'Garden & shed', exact: true })).toBeVisible()
+  await expect(page.locator('[data-goal]')).toHaveText('Done when: the shed is green')
+  await expect(rowsOf(page)).toHaveCount(1) // the goal was changed, not added again
+})
+
 test('creates a project', async ({ page }) => {
   await openTasks(page)
   await page.getByPlaceholder('New project').fill('Garden')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Garden' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Garden', exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.locator('nav li').getByRole('button', { name: 'Garden' })).toBeVisible()
+  await expect(
+    page.locator('nav li').getByRole('button', { name: 'Garden', exact: true })
+  ).toBeVisible()
 })
 
 test('saves a project as a template and creates a project from it', async ({ page }) => {
@@ -370,11 +458,13 @@ test('saves a project as a template and creates a project from it', async ({ pag
     .locator('[data-templates]')
     .getByRole('button', { name: 'Chores', exact: true })
     .click()
-  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Chores', exact: true })).toBeVisible()
   await expect(row(page, 'Pay rent')).toBeVisible()
   await expect(row(page, 'Pay rent')).not.toContainText('2099')
   await page.reload()
-  await expect(page.locator('nav li').getByRole('button', { name: 'Chores' })).toBeVisible()
+  await expect(
+    page.locator('nav li').getByRole('button', { name: 'Chores', exact: true })
+  ).toBeVisible()
 })
 
 test('filters and templates follow you to another device, the layout does not', async ({
@@ -571,11 +661,11 @@ test.describe('on a phone', () => {
     // top-level tasks line up with the content above them instead of hanging to the right
     const handle = (await rowsOf(page).first().locator('.drag-handle').boundingBox())!
     expect(handle.x - add.x).toBeLessThanOrEqual(12)
-    await expect(page.getByRole('button', { name: 'Errands' })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Errands', exact: true })).toBeHidden()
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
-    await page.getByRole('button', { name: 'Errands' }).click()
+    await page.getByRole('button', { name: 'Errands', exact: true }).click()
     await expect(page.getByText('Pay rent')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Errands' })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Errands', exact: true })).toBeHidden()
   })
 
   test('dragging with a finger reorders tasks', async ({ page }) => {

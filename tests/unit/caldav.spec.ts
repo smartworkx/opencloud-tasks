@@ -3,6 +3,7 @@ import {
   reorderProjects,
   projectOrderBody,
   projectClosedBody,
+  projectNameBody,
   setDue,
   setParent,
   setLabels,
@@ -184,6 +185,11 @@ describe('projects', () => {
   it('builds the closed PROPPATCH body', () => {
     expect(projectClosedBody(true)).toContain('>true</')
     expect(projectClosedBody(false)).toContain('>false</')
+  })
+  it('escapes the name in the rename PROPPATCH body', () => {
+    expect(projectNameBody('Fish & <chips>')).toContain(
+      '<d:displayname>Fish &amp; &lt;chips&gt;</d:displayname>'
+    )
   })
   it('builds the PROPPATCH body', () => {
     expect(projectOrderBody(3)).toContain('<a:calendar-order>3</a:calendar-order>')

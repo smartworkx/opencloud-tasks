@@ -337,6 +337,10 @@ export const projectOrderBody = (order: number) =>
   '<d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:set><d:prop>' +
   `<a:calendar-order>${order}</a:calendar-order></d:prop></d:set></d:propertyupdate>`
 
+export const projectNameBody = (name: string) =>
+  '<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop>' +
+  `<d:displayname>${xmlEscape(name)}</d:displayname></d:prop></d:set></d:propertyupdate>`
+
 export const PROPFIND_PROJECTS =
   '<propfind xmlns="DAV:" xmlns:a="http://apple.com/ns/ical/" xmlns:t="urn:opencloud-tasks"><prop><displayname/><resourcetype/><a:calendar-order/><t:closed/></prop></propfind>'
 export const REPORT_TASKS =

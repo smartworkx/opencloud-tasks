@@ -39,7 +39,7 @@ Dates are `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`. There is no tool to delete a task 
 | Waiting for                                       | Label `waiting` instead of a context; description starts with `Waiting for <who> since <YYYY-MM-DD>` |
 | Deadline                                          | Due date, only when something goes wrong if it is missed                                             |
 
-Contexts: `home`, `supermarket`, `errand`, `laptop`, `call`. Do not invent others. Other labels (such as old section names): keep them, but they are not contexts.
+Contexts: `home`, `supermarket`, `errand`, `call`. Do not invent others. Other labels (such as old section names): keep them, but they are not contexts.
 
 `inbox` and `someday` are not projects and have no goal. If one is missing, ask before creating it.
 
@@ -94,6 +94,6 @@ End with one line: number of open projects, projects without a goal, next action
 
 ## Now
 
-Ask for place and time available if not given. Get the tasks for the matching contexts, for example `(@home | @laptop | @call) & !#someday` for someone at home with a laptop.
+Ask for place and time available if not given. Get the tasks for the matching contexts, for example `(@home | @call) & !#someday` for someone at home.
 
 Suggest at most three: overdue and due today first, then priority, then what fits the time. Name the project goal each one serves. Estimate the duration from the title and say it is an estimate. Leave the choice to the user.

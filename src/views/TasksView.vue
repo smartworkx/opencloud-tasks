@@ -92,6 +92,15 @@
           >
             {{ p.name }}
           </button>
+          <button
+            v-if="!p.closed"
+            class="ext:px-2"
+            :title="$gettext('Add task')"
+            :aria-label="$gettext('Add task to') + ' ' + p.name"
+            @click="addTo(p)"
+          >
+            +
+          </button>
         </li>
       </ul>
       <form class="ext:mt-2" @submit.prevent="addProject">
@@ -145,7 +154,39 @@
         >
           {{ current.closed ? $gettext('Reopen project') : $gettext('Close project') }}
         </button>
+        <button
+          v-if="current && view === 'project'"
+          class="ext:rounded ext:border ext:px-2 ext:py-0.5 ext:text-sm"
+          @click="projectForm = { name: current.name, goal: goal?.summary ?? '' }"
+        >
+          {{ $gettext('Edit project') }}
+        </button>
       </div>
+      <form
+        v-if="projectForm && view === 'project'"
+        data-project-form
+        class="ext:mb-4 ext:flex ext:flex-col ext:gap-2"
+        @submit.prevent="saveProject"
+      >
+        <label
+          >{{ $gettext('Project name') }}
+          <input v-model="projectForm.name" class="ext:w-full ext:border" required />
+        </label>
+        <label
+          >{{ $gettext('Goal') }}
+          <textarea
+            v-model="projectForm.goal"
+            class="ext:w-full ext:border"
+            rows="3"
+            :required="!!goal"
+          />
+        </label>
+        <div class="ext:flex ext:gap-2">
+          <button type="submit">{{ $gettext('Save') }}</button>
+          <button type="button" @click="projectForm = undefined">{{ $gettext('Cancel') }}</button>
+        </div>
+      </form>
+      <p v-else-if="goal" data-goal class="ext:mb-2">{{ goal.summary }}</p>
       <div class="ext:mb-2 ext:flex ext:flex-wrap ext:gap-2">
         <button
           v-for="l in ['list', 'board', 'calendar'] as const"
@@ -192,13 +233,27 @@
             <li
               v-for="t in col.tasks"
               :key="t.uid"
-              class="ext:flex ext:items-center ext:gap-2 ext:py-1"
+              class="ext:flex ext:flex-wrap ext:items-center ext:gap-2 ext:py-1"
             >
               <input type="checkbox" :checked="t.completed" @change="toggle(t, $event)" />
               <span :style="{ color: priorityColor(t.priority) }">{{ t.summary }}</span>
+              <button
+                class="ext:text-sm ext:opacity-70"
+                :aria-expanded="viewing === t.uid"
+                @click="viewing = viewing === t.uid ? undefined : t.uid"
+              >
+                {{ $gettext('View') }}
+              </button>
               <button class="ext:text-sm ext:opacity-70" @click="editCard(t)">
                 {{ $gettext('Edit') }}
               </button>
+              <p
+                v-if="viewing === t.uid"
+                data-notes
+                class="ext:w-full ext:whitespace-pre-line ext:break-words ext:text-sm"
+              >
+                {{ t.description || $gettext('No notes') }}
+              </p>
             </li>
           </ul>
         </div>
@@ -287,11 +342,25 @@
           </button>
           <button
             class="ext:text-sm ext:opacity-70"
+            :aria-expanded="viewing === task.uid"
+            @click="viewing = viewing === task.uid ? undefined : task.uid"
+          >
+            {{ $gettext('View') }}
+          </button>
+          <button
+            class="ext:text-sm ext:opacity-70"
             :title="$gettext('Edit') + hint('edit')"
             @click="openEditor(task)"
           >
             {{ $gettext('Edit') }}
           </button>
+          <p
+            v-if="viewing === task.uid"
+            data-notes
+            class="ext:w-full ext:whitespace-pre-line ext:break-words ext:text-sm"
+          >
+            {{ task.description || $gettext('No notes') }}
+          </p>
           <form
             v-if="editor?.uid === task.uid"
             class="ext:flex ext:w-full ext:flex-col ext:gap-2 ext:py-2"
@@ -391,6 +460,9 @@
               >
                 {{ $gettext('Delete') }}
               </button>
+              <button type="button" @click="convertToProject(task)">
+                {{ $gettext('Convert to project') }}
+              </button>
             </div>
           </form>
         </li>
@@ -454,6 +526,7 @@ import {
   parseSettings,
   parseTasks,
   projectClosedBody,
+  projectNameBody,
   projectOrderBody,
   reorder,
   reorderProjects,
@@ -481,6 +554,8 @@ const { $gettext } = useGettext()
 const showCompleted = ref(false)
 const showClosed = ref(false)
 const editing = ref<string>()
+const projectForm = ref<{ name: string; goal: string }>()
+const viewing = ref<string>() // the task whose notes are shown
 const editor = ref<{
   uid: string
   summary: string
@@ -658,6 +733,11 @@ const parentChoices = (t: Task) => {
   const below = new Set(subtree(t).map((x) => x.uid))
   return pool(t).filter((x) => !below.has(x.uid) && !x.completed)
 }
+const goal = computed(() =>
+  view.value === 'project'
+    ? tasks.value.find((t) => !t.completed && t.labels.includes('goal'))
+    : undefined
+)
 const priorityColor = (p: number) =>
   ({ 1: '#d1453b', 2: '#eb8909', 3: '#246fe0' })[Math.ceil(p / 3)] ?? ''
 
@@ -680,12 +760,18 @@ async function dav(method: string, url: string, body: string, depth = '1') {
 
 async function select(p: Project) {
   menuOpen.value = false
+  if (p.href !== current.value?.href) projectForm.value = undefined
   current.value = p
   view.value = 'project'
   query.value = ''
   await run(async () => {
     tasks.value = parseTasks(await dav('REPORT', origin + p.href, REPORT_TASKS))
   })
+}
+
+async function addTo(p: Project) {
+  await select(p)
+  await focusIn('main input[data-add]')
 }
 
 // shortcut: one REPORT per open project on every refresh of Today/Upcoming/search, fine for tens of projects
@@ -940,6 +1026,18 @@ async function saveEditor(task: Task) {
   if (ok && editor.value === e) editor.value = undefined // not one opened meanwhile
 }
 
+// The task moves along with its notes and subtasks, as the first thing to do in the new project.
+async function convertToProject(task: Task) {
+  const e = editor.value!
+  const name = e.summary.trim()
+  if (!name) return
+  const p = await createProject(name)
+  if (!p) return
+  e.project = p.href
+  await saveEditor(task)
+  if (editor.value !== e) await select(p) // still open when the move failed
+}
+
 async function addSubtask(task: Task) {
   const title = editor.value!.subtask.trim()
   if (!title) return
@@ -1028,6 +1126,32 @@ async function dropProject(targetHref: string) {
     const keep = current.value?.href
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
     current.value = projects.value.find((p) => p.href === keep) ?? current.value
+  })
+}
+
+// The goal is the task with the label goal: change its title, or add it when there is none yet.
+async function saveProject() {
+  const form = projectForm.value!
+  const p = current.value!
+  const old = goal.value
+  const name = form.name.trim()
+  const text = form.goal.replace(/\s+/g, ' ').trim()
+  if (!name || (old && !text)) return
+  await run(async () => {
+    if (name !== p.name) await dav('PROPPATCH', origin + p.href, projectNameBody(name))
+    if (old && text !== old.summary) await putRaw(old, setFields(old.raw, { summary: text }))
+    if (!old && text) {
+      const uid = crypto.randomUUID()
+      const order = Math.max(0, ...tasks.value.map((t) => t.order)) + 1
+      await makeRequest('PUT', `${origin}${p.href}${uid}.ics`, {
+        data: setLabels(newTaskIcs(uid, text, order), ['goal']),
+        headers: { 'Content-Type': 'text/calendar' }
+      })
+    }
+    projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    if (projectForm.value !== form) return // another project was opened meanwhile
+    projectForm.value = undefined
+    await select(projects.value.find((x) => x.href === p.href) ?? p)
   })
 }
 

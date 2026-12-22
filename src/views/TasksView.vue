@@ -454,6 +454,29 @@
               </select>
             </label>
             <label
+              >{{ $gettext('Repeat') }}
+              <select
+                v-model="editor.rrule"
+                :disabled="!task.due && !task.rrule"
+                class="ext:block ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+              >
+                <option value="">
+                  {{ task.due ? $gettext('Never') : $gettext('Never (set a date first)') }}
+                </option>
+                <option value="FREQ=DAILY">{{ $gettext('Daily') }}</option>
+                <option value="FREQ=WEEKLY">{{ $gettext('Weekly') }}</option>
+                <option value="FREQ=MONTHLY">{{ $gettext('Monthly') }}</option>
+                <option value="FREQ=YEARLY">{{ $gettext('Yearly') }}</option>
+                <!-- a rule from another client, such as every two weeks, stays as it is -->
+                <option
+                  v-if="task.rrule && !/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(task.rrule)"
+                  :value="task.rrule"
+                >
+                  {{ $gettext('Custom') }} ({{ task.rrule }})
+                </option>
+              </select>
+            </label>
+            <label
               >{{ $gettext('Labels') }}
               <input
                 v-model="editor.labels"
@@ -640,6 +663,7 @@ const editor = ref<{
   summary: string
   description: string
   priority: number
+  rrule: string
   labels: string
   reminder: string
   parent: string
@@ -1093,6 +1117,7 @@ function openEditor(task: Task) {
     summary: task.summary,
     description: task.description,
     priority: task.priority,
+    rrule: task.rrule,
     labels: task.labels.join(', '),
     reminder: task.reminder,
     parent: task.parent,
@@ -1118,7 +1143,8 @@ async function saveEditor(task: Task) {
     let raw = setFields(task.raw, {
       summary: e.summary.trim(),
       description: e.description,
-      priority: e.priority
+      priority: e.priority,
+      rrule: e.rrule
     })
     raw = setLabels(
       raw,

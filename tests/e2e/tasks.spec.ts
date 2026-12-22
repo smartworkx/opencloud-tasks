@@ -326,6 +326,28 @@ test('completing a repeating task moves its date and keeps it open', async ({ pa
   await expect(row(page, 'Pay rent')).toContainText('2099-02-15')
 })
 
+test('sets a repeat in the editor, kept after reload and used when completing', async ({
+  page
+}) => {
+  await openTasks(page)
+  await navButton(page, 'Errands').click()
+  await edit(page, 'Pay rent')
+  const repeat = page.getByLabel('Repeat')
+  await expect(repeat).toHaveValue('FREQ=MONTHLY')
+  await repeat.selectOption('Weekly')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(repeat).toHaveCount(0)
+  await page.reload()
+  await navButton(page, 'Errands').click()
+  await row(page, 'Pay rent').locator('input[type=checkbox]').check()
+  await expect(row(page, 'Pay rent')).toContainText('2099-01-22')
+  await edit(page, 'Pay rent')
+  await repeat.selectOption('Never')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await row(page, 'Pay rent').locator('input[type=checkbox]').check()
+  await expect(row(page, 'Pay rent').locator('input[type=checkbox]')).toBeChecked()
+})
+
 test('Today lists overdue tasks and Upcoming later ones, across projects', async ({ page }) => {
   await openTasks(page)
   await page.locator('nav').getByRole('button', { name: 'Today' }).click()

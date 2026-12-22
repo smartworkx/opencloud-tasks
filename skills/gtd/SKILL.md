@@ -18,13 +18,13 @@ Uses the opencloud-tasks MCP tools. If they are missing, say so and stop. Do not
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `list_projects` | none                                                                                                                           |
 | `list_tasks`    | `project?`, `filter?` (`@label`, `#project`, `overdue`, `today`, `no date`, `7 days`, `p1`, with `&` `\|` `!` and parentheses) |
-| `add_task`      | `title`, `project?`, `due?`, `priority?` (1 high, 5 medium, 9 low), `labels?`, `parent?` (uid)                                 |
-| `update_task`   | `uid`, `title?`, `description?`, `due?` (`""` removes), `priority?`, `labels?` (replaces all), `project?` (moves)              |
+| `add_task`      | `title`, `project?`, `due?`, `priority?` (1 high, 5 medium, 9 low), `labels?`, `parent?` (uid), `repeat?`                      |
+| `update_task`   | `uid`, `title?`, `description?`, `due?` (`""` removes), `priority?`, `labels?` (replaces all), `project?` (moves), `repeat?`   |
 | `complete_task` | `uid`                                                                                                                          |
 | `add_project`   | `name`                                                                                                                         |
 | `close_project` | `name`                                                                                                                         |
 
-Dates are `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`. There is no tool to delete a task or rename a project; ask the user to do that in the extension.
+Dates are `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`. `repeat` is `daily`, `weekly`, `monthly` or `yearly`, needs a due date, and `""` stops it. There is no tool to delete a task or rename a project; ask the user to do that in the extension.
 
 ## How the system is stored
 

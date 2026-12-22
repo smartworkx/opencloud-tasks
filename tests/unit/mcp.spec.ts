@@ -188,6 +188,26 @@ describe('mcp tools', () => {
     expect(get('/caldav/u/house/b.ics').parent).toBe('a')
   })
 
+  it('sets, changes and stops a repeat, and refuses one without a due date', async () => {
+    const { dav, call, get } = await setup()
+    const { uid } = await call('add_task', {
+      title: 'x',
+      due: '2099-01-04T20:00',
+      repeat: 'weekly'
+    })
+    const task = () => get([...dav.files.keys()].find((f) => f.includes(uid))!)
+    expect(task().rrule).toBe('FREQ=WEEKLY')
+    await call('complete_task', { uid })
+    expect(task()).toMatchObject({ completed: false, due: '2099-01-11T20:00' })
+    await call('update_task', { uid, repeat: 'monthly' })
+    expect(task().raw.match(/^RRULE.*$/gm)).toEqual(['RRULE:FREQ=MONTHLY'])
+    await call('update_task', { uid, repeat: '' })
+    expect(task().rrule).toBe('')
+    await expect(call('add_task', { title: 'y', repeat: 'daily' })).rejects.toThrow('due date')
+    await expect(call('update_task', { uid, due: '', repeat: 'daily' })).rejects.toThrow('due date')
+    expect(task().due).toBe('2099-01-11T20:00')
+  })
+
   it('does not overwrite a concurrent edit', async () => {
     const { dav, call, get } = await setup()
     dav.store('/caldav/u/todo/a.ics', todo('a'))

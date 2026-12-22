@@ -578,3 +578,28 @@ describe('reminders', () => {
     expect(t.reminder).toBe('2026-12-25T08:00')
   })
 })
+
+describe('a task saved by Thunderbird, with a time zone block', () => {
+  const zone =
+    'BEGIN:VTIMEZONE\r\nTZID:Europe/Amsterdam\r\n' +
+    'BEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\n' +
+    'BEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n' +
+    'END:VTIMEZONE\r\n'
+  const task = (rule = '') =>
+    `BEGIN:VCALENDAR\r\n${zone}BEGIN:VTODO\r\nUID:z1\r\nSUMMARY:Review\r\n${rule}DUE;TZID=Europe/Amsterdam:20261227T200000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n`
+  const now = new Date('2026-12-27T21:00:00')
+
+  it('does not take the clock-change rule for a repeat, and closes when completed', () => {
+    expect(parseTask('', task()).rrule).toBe('')
+    expect(complete(task(), now).rescheduled).toBe(false)
+  })
+  it('sets and removes the repeat without touching the time zone', () => {
+    const weekly = setFields(task(), { rrule: 'FREQ=WEEKLY' })
+    expect(weekly).toContain(zone)
+    expect(parseTask('', weekly).rrule).toBe('FREQ=WEEKLY')
+    expect(parseTask('', complete(weekly, now).raw).due).toBe('2027-01-03T20:00')
+    const never = setFields(task('RRULE:FREQ=DAILY\r\n'), { rrule: '' })
+    expect(never).toContain(zone)
+    expect(parseTask('', never).rrule).toBe('')
+  })
+})

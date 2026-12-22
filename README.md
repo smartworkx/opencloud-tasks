@@ -5,3 +5,29 @@ OpenCloud web extension for tasks: lists and edits CalDAV VTODOs in the user's R
 Status: skeleton only, nothing built yet.
 
 Started from [opencloud-eu/web-app-skeleton](https://github.com/opencloud-eu/web-app-skeleton) (Apache-2.0). Setup, build and install: see the [OpenCloud extension docs](https://docs.opencloud.eu/docs/next/dev/web/extension-system/).
+
+## MCP server
+
+Lets an AI assistant work with your tasks by the same rules as the extension: `list_projects`, `list_tasks`, `add_task`, `update_task`, `complete_task`, `add_project`, `close_project`. It runs locally over stdio and needs Node 22.18 or newer.
+
+Run `pnpm install` in this repository, then register the server with your MCP client. For Claude Code:
+
+```sh
+claude mcp add opencloud-tasks --scope user \
+  --env CALDAV_URL=https://cloud.example.com/caldav/ \
+  --env CALDAV_USER=your-user \
+  --env CALDAV_TOKEN=your-app-token \
+  -- node /path/to/opencloud-tasks/mcp/index.ts
+```
+
+The token is an OpenCloud app token; the server needs app authentication enabled (`PROXY_ENABLE_APP_AUTH=true` and the `auth-app` service).
+
+Against the local dev stack: `CALDAV_URL=https://localhost:9200/caldav/`, user and token `admin`, plus `NODE_TLS_REJECT_UNAUTHORIZED=0` for its self-signed certificate (never set that for a real server).
+
+## GTD skill
+
+[skills/gtd](skills/gtd/SKILL.md) uses the MCP server for Getting Things Done: clarify the inbox, define project goals, weekly review and "what now?". Install it for Claude Code by copying or linking the folder, then ask for a weekly review or type `/gtd`:
+
+```sh
+ln -s "$PWD/skills/gtd" ~/.claude/skills/gtd
+```

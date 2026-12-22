@@ -50,6 +50,15 @@ Contexts: `home`, `supermarket`, `errand`, `call`. Do not invent others. Other l
 - When changing labels, send the existing ones along, except a context or `waiting` that you replace.
 - After completing a next action, check its project. If no next action is left, compare with the goal: reached, then propose `close_project`; otherwise ask what the next action is.
 
+## Finish before you start
+
+Encourage the user to finish and close projects before opening new ones.
+
+- An open project is **waiting** when it has a `waiting` task and no next action. All other open projects are **active**. `inbox`, `someday` and lists of single tasks (such as `thuis`) do not count.
+- Before `add_project`, or starting something from `someday`: if there are active projects, name them, say which is closest to its goal and propose its next action. Offer to put the new idea in `someday` meanwhile.
+- If every open project is waiting, a new one can start right away.
+- It is encouragement, not a block: if the user still wants to start, do it without asking again.
+
 ## Define the goal
 
 Every project needs a goal before it needs tasks. This is the hard part for the user, so coach: do not accept the first vague answer, and do not write it for them.
@@ -69,7 +78,7 @@ A goal task is never a next action: it has no context label. Complete it just be
 Go through the open tasks in `inbox` (`list_tasks` with `project: "inbox"`), oldest `created` first. Per item, give one proposal with title, context and destination, and wait for the answer. If several items are obvious, propose them together.
 
 1. **Not actionable?** Move it to `someday`, or drop it: `complete_task`. For a repeating task, ask the user to delete it in the extension, because completing only moves it to the next date.
-2. **More than one step?** Find the matching open project, or create one. No goal yet: define it first. Move the item there and make the first step the next action.
+2. **More than one step?** Find the matching open project, or create one (see Finish before you start). No goal yet: define it first. Move the item there and make the first step the next action.
 3. **Under two minutes?** Suggest doing it now, then complete it.
 4. **Someone else's move?** Label it `waiting` and fill in who and since when.
 5. **Otherwise** give it a context. A single action without a project stays in `inbox`; its context shows it has been clarified.
@@ -88,9 +97,9 @@ First collect everything with `list_projects` and `list_tasks`, then go through 
    - Calendar: you cannot see it. Ask the user to look one week back and two weeks ahead for new tasks.
    - Goals: for each open project without a `goal` task, or with one you cannot answer yes or no to, run Define the goal. At most three per review; name the rest.
    - Projects: does the next action still move towards the goal? No next action or `waiting` task: propose one. Goal reached or no longer wanted? Propose `close_project`.
-3. **Get creative.** Go through `someday`: start, keep or drop? Ask for new ideas.
+3. **Get creative.** Go through `someday`: start, keep or drop? Propose starting one only if every open project is waiting. Ask for new ideas.
 
-End with one line: number of open projects, projects without a goal, next actions and waiting items.
+End with one line: number of active and waiting projects, projects without a goal, next actions and waiting items.
 
 ## Now
 

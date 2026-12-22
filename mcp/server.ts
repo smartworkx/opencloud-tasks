@@ -41,6 +41,15 @@ const due = z
 const priority = z.number().int().min(0).max(9).describe('1 high, 5 medium, 9 low, 0 none')
 const labels = z.array(z.string().trim().min(1))
 const title = z.string().trim().min(1)
+const repeat = z
+  .enum(['', 'daily', 'weekly', 'monthly', 'yearly'])
+  .describe('needs a due date; "" stops repeating')
+const rruleOf = (r: z.infer<typeof repeat>) => (r ? `FREQ=${r.toUpperCase()}` : '')
+// without a due date, completing the task would end it instead of moving it on
+function checkRepeat(raw: string) {
+  const t = parseTask('', raw)
+  if (t.rrule && !t.due) throw new Error('A repeating task needs a due date')
+}
 
 const dirOf = (href: string) => href.replace(/[^/]+$/, '')
 
@@ -158,6 +167,7 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
         due: due.optional(),
         priority: priority.optional(),
         labels: labels.optional(),
+        repeat: repeat.optional(),
         parent: z.string().optional().describe('uid of the parent task')
       }
     },
@@ -177,6 +187,10 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
       if (a.priority) raw = setFields(raw, { priority: a.priority })
       if (a.labels) raw = setLabels(raw, a.labels)
       if (a.due) raw = setDue(raw, a.due, Intl.DateTimeFormat().resolvedOptions().timeZone)
+      if (a.repeat) {
+        raw = setFields(raw, { rrule: rruleOf(a.repeat) })
+        checkRepeat(raw)
+      }
       const href = `${target.href}${uid}.ics`
       await put(href, raw, { 'If-None-Match': '*' })
       return reply(view(parseTask(href, raw), list))
@@ -196,6 +210,7 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
         due: due.optional(),
         priority: priority.optional(),
         labels: labels.optional(),
+        repeat: repeat.optional(),
         project: z.string().optional()
       }
     },
@@ -208,11 +223,13 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
       let raw = setFields(current.raw, {
         summary: a.title,
         description: a.description,
-        priority: a.priority
+        priority: a.priority,
+        rrule: a.repeat === undefined ? undefined : rruleOf(a.repeat)
       })
       if (a.labels) raw = setLabels(raw, a.labels)
       if (a.due !== undefined)
         raw = setDue(raw, a.due, Intl.DateTimeFormat().resolvedOptions().timeZone)
+      if (a.repeat) checkRepeat(raw)
 
       if (!target || target.href === dirOf(task.href)) {
         await put(task.href, raw, { 'If-Match': current.etag })

@@ -26,12 +26,13 @@ const unescape = (s: string) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, 
 const escape = (s: string) =>
   s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')
 
-// the alarm blocks have their own DESCRIPTION and TRIGGER lines, which are not the task's
-const withoutAlarms = (ics: string) =>
-  unfold(ics).replace(/BEGIN:VALARM[\s\S]*?END:VALARM\r?\n?/gi, '')
+// alarm blocks have their own DESCRIPTION and TRIGGER lines, and time zone blocks (Thunderbird adds one) their own
+// RRULE; those are not the task's
+const ownLines = (ics: string) =>
+  unfold(ics).replace(/BEGIN:(VALARM|VTIMEZONE)[\s\S]*?END:\1\r?\n?/gi, '')
 
 function prop(ics: string, name: string): string {
-  const m = withoutAlarms(ics).match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'mi'))
+  const m = ownLines(ics).match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'mi'))
   return m ? m[1].trim() : ''
 }
 
@@ -43,7 +44,7 @@ function isoDue(v: string): string {
 
 // only PARENT relations count (RELTYPE defaults to PARENT); a SIBLING or CHILD line is not the parent
 function parentOf(raw: string): string {
-  const m = withoutAlarms(raw).match(/^RELATED-TO(?:;RELTYPE=PARENT)?:(.*)$/im)
+  const m = ownLines(raw).match(/^RELATED-TO(?:;RELTYPE=PARENT)?:(.*)$/im)
   return m ? m[1].trim() : ''
 }
 
@@ -204,22 +205,23 @@ export function setDue(raw: string, due: string, tz: string): string {
   return lines.join('\r\n') + '\r\n'
 }
 
-/** Change title, notes and/or priority (0 = none); fields left undefined and unknown properties stay. */
+/** Change title, notes, priority (0 = none) and/or repeat rule ('' = none); fields left undefined and unknown properties stay. */
 export function setFields(
   raw: string,
-  f: { summary?: string; description?: string; priority?: number }
+  f: { summary?: string; description?: string; priority?: number; rrule?: string }
 ): string {
   const set: Record<string, string> = {}
   if (f.summary !== undefined) set.SUMMARY = escape(f.summary)
   if (f.description !== undefined) set.DESCRIPTION = escape(f.description)
   if (f.priority !== undefined) set.PRIORITY = f.priority ? String(f.priority) : ''
-  let inAlarm = false
+  if (f.rrule !== undefined) set.RRULE = f.rrule
+  let nested = false
   const lines = unfold(raw)
     .split(/\r?\n/)
     .filter((l) => {
-      if (/^BEGIN:VALARM/i.test(l)) inAlarm = true
-      const keep = inAlarm || !Object.keys(set).some((k) => new RegExp(`^${k}[:;]`, 'i').test(l))
-      if (/^END:VALARM/i.test(l)) inAlarm = false
+      if (/^BEGIN:(VALARM|VTIMEZONE)/i.test(l)) nested = true
+      const keep = nested || !Object.keys(set).some((k) => new RegExp(`^${k}[:;]`, 'i').test(l))
+      if (/^END:(VALARM|VTIMEZONE)/i.test(l)) nested = false
       return l && keep
     })
   const end = lines.findIndex((l) => /^END:VTODO/i.test(l))

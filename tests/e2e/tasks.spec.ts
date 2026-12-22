@@ -497,6 +497,10 @@ test('moves a project to someday as one task, and converts it back', async ({ pa
   await page.getByPlaceholder('Add task').fill('Buy seeds')
   await page.keyboard.press('Enter')
   await expect(row(page, 'Buy seeds')).toBeVisible()
+  await row(page, 'Buy seeds').getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Labels').fill('goal')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('[data-goal]')).toHaveText('Buy seeds')
   await page.getByRole('button', { name: 'Move to someday' }).click()
   await expect(page.getByRole('heading', { name: 'someday', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Move to someday' })).toHaveCount(0)
@@ -504,6 +508,7 @@ test('moves a project to someday as one task, and converts it back', async ({ pa
   await page.reload()
   await navButton(page, 'someday').click()
   await expect(rowsOf(page)).toHaveCount(2)
+  await expect(page.locator('[data-goal]')).toHaveCount(0) // a parked goal is not the goal of someday
   await rowsOf(page)
     .filter({ hasText: 'Garden' })
     .getByRole('button', { name: 'Edit' })
@@ -513,6 +518,7 @@ test('moves a project to someday as one task, and converts it back', async ({ pa
   await expect(page.getByRole('heading', { name: 'Garden', exact: true })).toBeVisible()
   await expect(rowsOf(page)).toHaveCount(2)
   await expect(row(page, 'Buy seeds')).toBeVisible()
+  await expect(page.locator('[data-goal]')).toHaveText('Buy seeds')
 })
 
 test('creates a project', async ({ page }) => {

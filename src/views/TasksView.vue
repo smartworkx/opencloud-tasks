@@ -843,8 +843,9 @@ const parentChoices = (t: Task) => {
   const below = new Set(subtree(t).map((x) => x.uid))
   return pool(t).filter((x) => !below.has(x.uid) && !x.completed)
 }
+// goals in someday belong to the parked projects
 const goal = computed(() =>
-  view.value === 'project'
+  view.value === 'project' && current.value?.name.toLowerCase() !== 'someday'
     ? tasks.value.find((t) => !t.completed && t.labels.includes('goal'))
     : undefined
 )

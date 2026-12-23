@@ -1534,7 +1534,14 @@ onMounted(() =>
     home = homeHref(await dav('PROPFIND', base, PROPFIND_PROJECTS), new URL(base).pathname)
     await loadSettings() // before the projects, so a filter added right away is not overwritten by a late load
     projects.value = parseProjects(await dav('PROPFIND', origin + home, PROPFIND_PROJECTS))
+    // ?add=<project> opens that project ready to type, for a shortcut on a phone's home screen
+    const name = String(router.currentRoute.value.query.add ?? '')
+    const target = projects.value.find(
+      (p) => !p.closed && p.name.toLowerCase() === name.toLowerCase()
+    )
+    if (target) return addTo(target)
     if (visibleProjects.value.length) await select(visibleProjects.value[0])
+    if (name) error.value = $gettext('No open project named "%{name}"', { name })
   })
 )
 </script>

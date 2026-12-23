@@ -776,6 +776,33 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('button', { name: 'Errands', exact: true })).toBeHidden()
   })
 
+  test('a link with ?add= opens that project ready to type', async ({ page }) => {
+    await page.goto('/tasks?add=errands')
+    await expect(page.getByText('Pay rent')).toBeVisible()
+    await expect(page.getByPlaceholder('Add task')).toBeFocused()
+    await page.keyboard.type('Quick idea')
+    await page.keyboard.press('Enter')
+    await expect(rowsOf(page).filter({ hasText: 'Quick idea' })).toBeVisible()
+  })
+
+  test('a link with an unknown ?add= project says so', async ({ page }) => {
+    await page.goto('/tasks?add=nope')
+    await expect(page.getByText('No open project named "nope"')).toBeVisible()
+    await expect(page.getByPlaceholder('Add task')).not.toBeFocused()
+  })
+
+  test.describe('logged out', () => {
+    test.use({ storageState: { cookies: [], origins: [] } })
+    test('a link with ?add= still works after the login', async ({ page }) => {
+      await page.goto('/tasks?add=errands')
+      await page.locator('#oc-login-username').fill('admin')
+      await page.locator('#oc-login-password').fill('admin')
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await expect(page.getByText('Pay rent')).toBeVisible()
+      await expect(page.getByPlaceholder('Add task')).toBeFocused()
+    })
+  })
+
   test('dragging with a finger reorders tasks', async ({ page }) => {
     await openTasks(page)
     const rows = rowsOf(page)

@@ -6,6 +6,10 @@ Status: skeleton only, nothing built yet.
 
 Started from [opencloud-eu/web-app-skeleton](https://github.com/opencloud-eu/web-app-skeleton) (Apache-2.0). Setup, build and install: see the [OpenCloud extension docs](https://docs.opencloud.eu/docs/next/dev/web/extension-system/).
 
+## Quick add from a phone
+
+`https://cloud.example.com/tasks?add=inbox` opens the project `inbox` with the cursor in the Add task field; any open project name works. In Chrome on Android: open the link, then menu > Add to Home screen > Create shortcut (not Install, which opens OpenCloud's start page).
+
 ## MCP server
 
 Lets an AI assistant work with your tasks by the same rules as the extension: `list_projects`, `list_tasks`, `add_task`, `update_task`, `complete_task`, `add_project`, `close_project`. It runs locally over stdio and needs Node 22.18 or newer.

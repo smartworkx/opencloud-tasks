@@ -785,6 +785,16 @@ test.describe('on a phone', () => {
     await expect(rowsOf(page).filter({ hasText: 'Quick idea' })).toBeVisible()
   })
 
+  test('a home screen shortcut made from a ?add= link keeps the link', async ({ page }) => {
+    await page.goto('/tasks?add=errands')
+    await expect(page.getByPlaceholder('Add task')).toBeFocused()
+    expect(page.url()).toContain('?add=errands')
+    // what the browser reads to make the shortcut: a start_url there replaces the link
+    const cdp = await page.context().newCDPSession(page)
+    const { data } = await cdp.send('Page.getAppManifest')
+    expect(JSON.parse(data || '{}').start_url).toBeUndefined()
+  })
+
   test('a link with an unknown ?add= project says so', async ({ page }) => {
     await page.goto('/tasks?add=nope')
     await expect(page.getByText('No open project named "nope"')).toBeVisible()

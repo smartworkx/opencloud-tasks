@@ -1539,7 +1539,11 @@ onMounted(() =>
     const target = projects.value.find(
       (p) => !p.closed && p.name.toLowerCase() === name.toLowerCase()
     )
-    if (target) return addTo(target)
+    if (target) {
+      // OpenCloud's manifest has start_url "/", which a home screen shortcut would open instead of this link
+      document.querySelector('link[rel="manifest"]')?.remove()
+      return addTo(target)
+    }
     if (visibleProjects.value.length) await select(visibleProjects.value[0])
     if (name) error.value = $gettext('No open project named "%{name}"', { name })
   })

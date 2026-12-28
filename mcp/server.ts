@@ -1,4 +1,4 @@
-// MCP server: the seven task tools, on the same CalDAV rules as the extension (src/caldav.ts).
+// MCP server: the eight task tools, on the same CalDAV rules as the extension (src/caldav.ts).
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { DOMParser } from '@xmldom/xmldom'
 import { z } from 'zod'
@@ -113,6 +113,39 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
   }
   const put = (href: string, raw: string, condition: Record<string, string>) =>
     dav('PUT', href, raw, { 'Content-Type': 'text/calendar; charset=utf-8', ...condition })
+
+  /**
+   * Copy the tasks to another project and only then delete the originals; returns the new hrefs.
+   * head is a new task above them: it is written first and dropped again if no original was deleted.
+   */
+  async function move(
+    sources: { href: string; raw: string; etag: string }[],
+    target: Project,
+    head?: { href: string; raw: string }
+  ) {
+    const hrefs = sources.map((s) => target.href + s.href.slice(dirOf(s.href).length))
+    let copied = 0
+    let removed = 0
+    let headWritten = false
+    try {
+      if (head) {
+        await put(head.href, head.raw, { 'If-None-Match': '*' })
+        headWritten = true
+      }
+      for (; copied < sources.length; copied++)
+        await put(hrefs[copied], sources[copied].raw, { 'If-None-Match': '*' })
+      for (; removed < sources.length; removed++)
+        await dav('DELETE', sources[removed].href, undefined, {
+          'If-Match': sources[removed].etag
+        })
+    } catch (e) {
+      // drop the copies whose original is still there
+      for (const href of hrefs.slice(removed, copied)) await dav('DELETE', href)
+      if (headWritten && !removed) await dav('DELETE', head!.href)
+      throw new Error(`Moved ${removed} of ${sources.length} tasks. ${(e as Error).message}`)
+    }
+    return hrefs
+  }
 
   const view = (t: Task, list: Project[]) => ({
     uid: t.uid,
@@ -248,25 +281,13 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
           )
         )
       const sources = [
-        { ...current, raw: setParent(raw, '') }, // the new project does not have its parent
-        ...(await Promise.all(moving.slice(1).map((t) => read(t.href))))
+        { ...current, href: task.href, raw: setParent(raw, '') }, // the new project does not have its parent
+        ...(await Promise.all(
+          moving.slice(1).map(async (t) => ({ ...t, ...(await read(t.href)) }))
+        ))
       ]
-      const hrefs = moving.map((t) => target.href + t.href.slice(dirOf(t.href).length))
-      let copied = 0
-      let removed = 0
-      try {
-        for (; copied < moving.length; copied++)
-          await put(hrefs[copied], sources[copied].raw, { 'If-None-Match': '*' })
-        for (; removed < moving.length; removed++)
-          await dav('DELETE', moving[removed].href, undefined, {
-            'If-Match': sources[removed].etag
-          })
-      } catch (e) {
-        // drop the copies whose original is still there
-        for (const href of hrefs.slice(removed, copied)) await dav('DELETE', href)
-        throw new Error(`Moved ${removed} of ${moving.length} tasks. ${(e as Error).message}`)
-      }
-      return reply(view(parseTask(hrefs[0], sources[0].raw), list))
+      const [moved] = await move(sources, target)
+      return reply(view(parseTask(moved, sources[0].raw), list))
     }
   )
 
@@ -309,6 +330,41 @@ export function createServer({ url, user, token }: Config, send: typeof fetch = 
       const p = byName(await projects(), name)
       await dav('PROPPATCH', p.href, projectClosedBody(true))
       return reply({ name: p.name, closed: true })
+    }
+  )
+
+  server.registerTool(
+    'park_project',
+    {
+      description:
+        'Convert a project to one task in another project (such as someday), with all its tasks ' +
+        'and its goal below it, and close the project.',
+      inputSchema: { name: z.string(), target: z.string() }
+    },
+    async (a) => {
+      const list = await projects()
+      const project = byName(list, a.name)
+      const target = byName(list, a.target)
+      if (target === project) throw new Error('A project cannot be parked in itself')
+      if (target.closed) throw new Error(`The project "${target.name}" is closed`)
+      const tasks = await tasksIn(project)
+      const uids = new Set(tasks.map((t) => t.uid))
+      const order = Math.max(0, ...(await tasksIn(target)).map((t) => t.order)) + 1
+      const uid = crypto.randomUUID()
+      const head = {
+        href: `${target.href}${uid}.ics`,
+        raw: newTaskIcs(uid, project.name, order)
+      }
+      const sources = await Promise.all(
+        tasks.map(async (t) => {
+          const current = await read(t.href)
+          const raw = uids.has(t.parent) ? current.raw : setParent(current.raw, uid)
+          return { href: t.href, etag: current.etag, raw }
+        })
+      )
+      await move(sources, target, head)
+      await dav('PROPPATCH', project.href, projectClosedBody(true))
+      return reply(view(parseTask(head.href, head.raw), list))
     }
   )
 

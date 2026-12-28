@@ -236,4 +236,41 @@ describe('mcp tools', () => {
     await call('close_project', { name: 'Garden' })
     expect(await call('list_projects')).toContainEqual({ name: 'Garden', closed: true })
   })
+
+  it('park_project makes one task with the whole project below it and closes it', async () => {
+    const { dav, call, get } = await setup()
+    dav.store('/caldav/u/house/goal.ics', todo('goal', ['CATEGORIES:goal']))
+    dav.store('/caldav/u/house/a.ics', todo('a', RICH))
+    dav.store('/caldav/u/house/sub.ics', todo('sub', ['RELATED-TO:a']))
+    dav.store('/caldav/u/house/done.ics', todo('done', ['STATUS:COMPLETED']))
+    dav.store('/caldav/u/todo/x.ics', todo('x', ['X-APPLE-SORT-ORDER:4']))
+    const parked = await call('park_project', { name: 'house', target: 'todo' })
+    const at = (uid: string) => get(`/caldav/u/todo/${uid}.ics`)
+    expect([...dav.files.keys()].sort()).toEqual(
+      ['a', 'done', 'goal', 'sub', 'x', parked.uid].map((u) => `/caldav/u/todo/${u}.ics`).sort()
+    )
+    expect(at(parked.uid)).toMatchObject({ summary: 'house', parent: '', order: 5 })
+    expect(at('goal')).toMatchObject({ parent: parked.uid, labels: ['goal'] })
+    expect(at('a')).toMatchObject({ parent: parked.uid, due: '2099-01-15' })
+    expect(at('done')).toMatchObject({ parent: parked.uid, completed: true })
+    expect(at('sub').parent).toBe('a')
+    expect(await call('list_projects')).toContainEqual({ name: 'house', closed: true })
+  })
+
+  it('park_project leaves everything as it was when a copy fails', async () => {
+    const { dav, call } = await setup()
+    dav.store('/caldav/u/house/a.ics', todo('a'))
+    dav.store('/caldav/u/house/b.ics', todo('b'))
+    dav.store('/caldav/u/todo/b.ics', todo('other')) // in the way of the copy of b
+    const before = structuredClone([...dav.files])
+    await expect(call('park_project', { name: 'house', target: 'todo' })).rejects.toThrow('Moved 0')
+    expect([...dav.files]).toEqual(before)
+    expect(await call('list_projects')).toContainEqual({ name: 'house', closed: false })
+  })
+
+  it('park_project refuses the project itself or a closed one as target', async () => {
+    const { call } = await setup()
+    await expect(call('park_project', { name: 'house', target: 'House' })).rejects.toThrow('itself')
+    await expect(call('park_project', { name: 'house', target: 'old' })).rejects.toThrow('closed')
+  })
 })

@@ -651,6 +651,8 @@ test('a reminder is optional, can be set to a moment, kept after reload and clea
   await expect(page.getByLabel('Reminder', { exact: true })).toBeHidden() // saved
   await page.reload()
   await expect(row(page, 'Call the plumber')).toBeVisible()
+  await expect(row(page, 'Call the plumber')).toContainText('⏰ 2027-02-28 09:30')
+  await expect(row(page, 'Buy groceries')).not.toContainText('⏰')
   await edit(page, 'Call the plumber')
   await expect(page.getByLabel('Reminder', { exact: true })).toHaveValue('2027-02-28')
   await expect(time).toHaveValue('09:30')

@@ -415,6 +415,12 @@
           <oc-button v-else size="small" appearance="raw" @click="editing = task.uid">
             {{ task.due ? task.due.replace('T', ' ') : $gettext('Set date') }}
           </oc-button>
+          <span
+            v-if="task.reminder"
+            class="ext:text-sm ext:opacity-70"
+            :title="$gettext('Reminder')"
+            >⏰ {{ task.reminder.replace('T', ' ') }}</span
+          >
           <oc-button
             size="small"
             appearance="raw"

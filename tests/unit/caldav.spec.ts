@@ -18,6 +18,8 @@ import {
   fromTemplate,
   newProjectBody,
   parseSettings,
+  addSubscription,
+  pushBody,
   settingsBody,
   PROPFIND_SETTINGS,
   setFields,
@@ -601,5 +603,29 @@ describe('a task saved by Thunderbird, with a time zone block', () => {
     const never = setFields(task('RRULE:FREQ=DAILY\r\n'), { rrule: '' })
     expect(never).toContain(zone)
     expect(parseTask('', never).rrule).toBe('')
+  })
+})
+
+describe('push subscriptions', () => {
+  const answer = (subs: unknown[]) =>
+    pushBody(subs)
+      .replace('<d:propertyupdate', '<d:multistatus')
+      .replace(
+        /<d:set>(.*)<\/d:set><\/d:propertyupdate>/,
+        '<d:response>$1</d:response></d:multistatus>'
+      )
+
+  it('adds a device, replaces the same one and keeps the others', () => {
+    const stored = answer([{ endpoint: 'a' }, { endpoint: 'b', keys: 1 }])
+    expect(addSubscription(stored, { endpoint: 'b' })).toEqual([
+      { endpoint: 'a' },
+      { endpoint: 'b' }
+    ])
+  })
+
+  it('starts a list when nothing is stored', () => {
+    expect(addSubscription('<d:multistatus xmlns:d="DAV:"/>', { endpoint: 'a' })).toEqual([
+      { endpoint: 'a' }
+    ])
   })
 })

@@ -153,6 +153,9 @@
           $gettext('Save project as template')
         }}</oc-button>
       </form>
+      <oc-button v-if="canAlert" size="small" class="ext:mt-4" @click="enableAlerts">
+        {{ $gettext('Turn on alerts') }}
+      </oc-button>
     </nav>
     <section
       ref="scroller"
@@ -412,6 +415,12 @@
           <oc-button v-else size="small" appearance="raw" @click="editing = task.uid">
             {{ task.due ? task.due.replace('T', ' ') : $gettext('Set date') }}
           </oc-button>
+          <span
+            v-if="task.reminder"
+            class="ext:text-sm ext:opacity-70"
+            :title="$gettext('Reminder')"
+            >⏰ {{ task.reminder.replace('T', ' ') }}</span
+          >
           <oc-button
             size="small"
             appearance="raw"
@@ -513,13 +522,24 @@
               {{ $gettext('Add reminder') }}
             </oc-button>
             <template v-else>
+              <!-- two fields: Firefox on Android has no time picker in a datetime-local one -->
               <label
                 >{{ $gettext('Reminder') }}
                 <input
-                  v-model="editor.reminder"
+                  :value="editor.reminder.slice(0, 10)"
                   data-reminder
-                  type="datetime-local"
+                  type="date"
                   class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                  @change="setReminderAt(inputValue($event), editor.reminder.slice(11))"
+                />
+              </label>
+              <label
+                >{{ $gettext('Reminder time') }}
+                <input
+                  :value="editor.reminder.slice(11)"
+                  type="time"
+                  class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                  @change="setReminderAt(editor.reminder.slice(0, 10), inputValue($event))"
                 />
               </label>
               <oc-button size="small" class="ext:self-start" @click="editor.reminder = ''">
@@ -628,10 +648,19 @@
 
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
-import { useAuthService, useMessages, useRequest, useRouter } from '@opencloud-eu/web-pkg'
+import {
+  useAppsStore,
+  useAuthService,
+  useMessages,
+  useRequest,
+  useRouter
+} from '@opencloud-eu/web-pkg'
 import { useGettext } from 'vue3-gettext'
 import {
   PROPFIND_PROJECTS,
+  PROPFIND_PUSH,
+  addSubscription,
+  pushBody,
   PROPFIND_SETTINGS,
   REPORT_TASKS,
   boardColumns,
@@ -972,6 +1001,44 @@ async function persist() {
       settingsBody({ filters: filters.value, templates: templates.value })
     )
   )
+}
+
+// an emptied field keeps the old value; "Clear reminder" removes it
+function setReminderAt(date: string, time: string) {
+  if (editor.value && date && time) editor.value.reminder = `${date}T${time}`
+}
+
+// The public VAPID key comes from apps.yaml; without it (or without push support) there is no button.
+const vapidPublicKey = useAppsStore().externalAppConfig.tasks?.vapidPublicKey as string | undefined
+const canAlert = !!vapidPublicKey && 'serviceWorker' in navigator && 'PushManager' in window
+
+async function enableAlerts() {
+  // asked first: browsers only show the prompt directly after a click
+  if ((await Notification.requestPermission()) !== 'granted') {
+    error.value = $gettext('Notifications are blocked for this site in your browser')
+    return
+  }
+  await run(async () => {
+    const sw = await navigator.serviceWorker.register(
+      new URL('/assets/apps/tasks/sw.js', origin).href
+    )
+    // this page is outside the worker's scope, so serviceWorker.ready would never resolve
+    const worker = sw.installing ?? sw.waiting
+    if (worker && !sw.active)
+      await new Promise<void>((resolve, reject) =>
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'activated') resolve()
+          if (worker.state === 'redundant') reject(new Error('service worker failed'))
+        })
+      )
+    const sub = await sw.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: vapidPublicKey
+    })
+    const stored = await dav('PROPFIND', origin + home, PROPFIND_PUSH, '0')
+    await dav('PROPPATCH', origin + home, pushBody(addSubscription(stored, sub.toJSON())))
+    showMessage({ title: $gettext('Alerts are on for this device') })
+  })
 }
 
 async function showFilter(f: { name: string; query: string }) {

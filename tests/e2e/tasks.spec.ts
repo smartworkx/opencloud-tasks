@@ -628,34 +628,41 @@ test('a reminder is optional, can be set to a moment, kept after reload and clea
 }) => {
   await openTasks(page)
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveCount(0)
+  await expect(page.getByLabel('Reminder', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Clear reminder' })).toHaveCount(0)
   // saving without touching the reminder must not invent one
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Add reminder' })).toBeHidden()
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveCount(0)
+  await expect(page.getByLabel('Reminder', { exact: true })).toHaveCount(0)
 
   // adding one starts at the current time
   await page.getByRole('button', { name: 'Add reminder' }).click()
-  const value = await page.getByLabel('Reminder').inputValue()
+  // Firefox on Android has no time picker in a datetime-local field, so date and time are separate
+  await expect(page.locator('input[type=datetime-local]')).toHaveCount(0)
+  const time = page.getByLabel('Reminder time')
+  const value = `${await page.getByLabel('Reminder', { exact: true }).inputValue()}T${await time.inputValue()}`
   const off = await page.evaluate((v) => Math.abs(new Date(v).getTime() - Date.now()), value)
   expect(off).toBeLessThan(2 * 60_000)
 
-  await page.getByLabel('Reminder').fill('2027-02-28T09:30')
+  await page.getByLabel('Reminder', { exact: true }).fill('2027-02-28')
+  await time.fill('09:30')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByLabel('Reminder')).toBeHidden() // saved
+  await expect(page.getByLabel('Reminder', { exact: true })).toBeHidden() // saved
   await page.reload()
   await expect(row(page, 'Call the plumber')).toBeVisible()
+  await expect(row(page, 'Call the plumber')).toContainText('⏰ 2027-02-28 09:30')
+  await expect(row(page, 'Buy groceries')).not.toContainText('⏰')
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveValue('2027-02-28T09:30')
+  await expect(page.getByLabel('Reminder', { exact: true })).toHaveValue('2027-02-28')
+  await expect(time).toHaveValue('09:30')
 
   await page.getByRole('button', { name: 'Clear reminder' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden() // saved
   await page.reload()
   await edit(page, 'Call the plumber')
-  await expect(page.getByLabel('Reminder')).toHaveCount(0)
+  await expect(page.getByLabel('Reminder', { exact: true })).toHaveCount(0)
 })
 
 const selected = (page: Page) => page.locator('main li[data-selected="true"]')
@@ -736,7 +743,7 @@ test('keyboard: r and a open the editor on the reminder and the subtask field', 
   await openTasks(page)
   await page.keyboard.press('G')
   await page.keyboard.press('r')
-  await expect(page.getByLabel('Reminder')).toBeFocused()
+  await expect(page.getByLabel('Reminder', { exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
   await page.keyboard.press('a')
   await expect(page.getByLabel('New subtask')).toBeFocused()

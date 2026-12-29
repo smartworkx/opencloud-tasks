@@ -633,6 +633,29 @@ export function fromTemplate(tpl: Template, now = new Date()): { uid: string; ic
   }))
 }
 
+// Web push subscriptions, one per device, also on the calendar home; the alert sender reads them there.
+export const PROPFIND_PUSH =
+  '<propfind xmlns="DAV:" xmlns:t="urn:opencloud-tasks"><prop><t:push/></prop></propfind>'
+
+/** The stored subscriptions with `sub` added or replaced; only the ten newest are kept. */
+export function addSubscription(xml: string, sub: { endpoint?: string }) {
+  let stored: unknown
+  try {
+    const r = responses(xml)[0]
+    stored = r ? JSON.parse(text(r, 'push')) : []
+  } catch {
+    // nothing usable stored yet
+  }
+  const others = (Array.isArray(stored) ? stored : []).filter(
+    (s) => s?.endpoint && s.endpoint !== sub.endpoint
+  )
+  return [...others, sub].slice(-10)
+}
+
+export const pushBody = (subs: unknown[]) =>
+  '<d:propertyupdate xmlns:d="DAV:" xmlns:t="urn:opencloud-tasks"><d:set><d:prop>' +
+  `<t:push>${xmlEscape(JSON.stringify(subs))}</t:push></d:prop></d:set></d:propertyupdate>`
+
 const xmlEscape = (v: string) =>
   v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 

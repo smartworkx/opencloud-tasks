@@ -516,13 +516,24 @@
               {{ $gettext('Add reminder') }}
             </oc-button>
             <template v-else>
+              <!-- two fields: Firefox on Android has no time picker in a datetime-local one -->
               <label
                 >{{ $gettext('Reminder') }}
                 <input
-                  v-model="editor.reminder"
+                  :value="editor.reminder.slice(0, 10)"
                   data-reminder
-                  type="datetime-local"
+                  type="date"
                   class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                  @change="setReminderAt(inputValue($event), editor.reminder.slice(11))"
+                />
+              </label>
+              <label
+                >{{ $gettext('Reminder time') }}
+                <input
+                  :value="editor.reminder.slice(11)"
+                  type="time"
+                  class="ext:w-full ext:rounded ext:border ext:border-gray-500 ext:px-2 ext:py-1"
+                  @change="setReminderAt(editor.reminder.slice(0, 10), inputValue($event))"
                 />
               </label>
               <oc-button size="small" class="ext:self-start" @click="editor.reminder = ''">
@@ -984,6 +995,11 @@ async function persist() {
       settingsBody({ filters: filters.value, templates: templates.value })
     )
   )
+}
+
+// an emptied field keeps the old value; "Clear reminder" removes it
+function setReminderAt(date: string, time: string) {
+  if (editor.value && date && time) editor.value.reminder = `${date}T${time}`
 }
 
 // The public VAPID key comes from apps.yaml; without it (or without push support) there is no button.

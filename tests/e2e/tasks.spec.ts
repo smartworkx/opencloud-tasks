@@ -348,6 +348,21 @@ test('sets a repeat in the editor, kept after reload and used when completing', 
   await expect(row(page, 'Pay rent').locator('input[type=checkbox]')).toBeChecked()
 })
 
+test('a quarterly repeat chosen in the editor is kept after reload', async ({ page }) => {
+  await openTasks(page)
+  await navButton(page, 'Errands').click()
+  await edit(page, 'Pay rent')
+  const repeat = page.getByLabel('Repeat')
+  await repeat.selectOption('Quarterly')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(repeat).toHaveCount(0)
+  await page.reload()
+  await navButton(page, 'Errands').click()
+  await edit(page, 'Pay rent')
+  await expect(repeat).toHaveValue('FREQ=MONTHLY;INTERVAL=3')
+  await expect(repeat.locator('option:checked')).toHaveText('Quarterly')
+})
+
 test('Today lists overdue tasks and Upcoming later ones, across projects', async ({ page }) => {
   await openTasks(page)
   await page.locator('nav').getByRole('button', { name: 'Today' }).click()

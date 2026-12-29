@@ -201,6 +201,8 @@ describe('mcp tools', () => {
     expect(task()).toMatchObject({ completed: false, due: '2099-01-11T20:00' })
     await call('update_task', { uid, repeat: 'monthly' })
     expect(task().raw.match(/^RRULE.*$/gm)).toEqual(['RRULE:FREQ=MONTHLY'])
+    await call('update_task', { uid, repeat: 'quarterly' })
+    expect(task().raw.match(/^RRULE.*$/gm)).toEqual(['RRULE:FREQ=MONTHLY;INTERVAL=3'])
     await call('update_task', { uid, repeat: '' })
     expect(task().rrule).toBe('')
     await expect(call('add_task', { title: 'y', repeat: 'daily' })).rejects.toThrow('due date')

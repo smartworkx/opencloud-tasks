@@ -482,10 +482,14 @@
                 <option value="FREQ=DAILY">{{ $gettext('Daily') }}</option>
                 <option value="FREQ=WEEKLY">{{ $gettext('Weekly') }}</option>
                 <option value="FREQ=MONTHLY">{{ $gettext('Monthly') }}</option>
+                <option value="FREQ=MONTHLY;INTERVAL=3">{{ $gettext('Quarterly') }}</option>
                 <option value="FREQ=YEARLY">{{ $gettext('Yearly') }}</option>
                 <!-- a rule from another client, such as every two weeks, stays as it is -->
                 <option
-                  v-if="task.rrule && !/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(task.rrule)"
+                  v-if="
+                    task.rrule &&
+                    !/^FREQ=(DAILY|WEEKLY|MONTHLY|MONTHLY;INTERVAL=3|YEARLY)$/.test(task.rrule)
+                  "
                   :value="task.rrule"
                 >
                   {{ $gettext('Custom') }} ({{ task.rrule }})

@@ -42,9 +42,12 @@ const priority = z.number().int().min(0).max(9).describe('1 high, 5 medium, 9 lo
 const labels = z.array(z.string().trim().min(1))
 const title = z.string().trim().min(1)
 const repeat = z
-  .enum(['', 'daily', 'weekly', 'monthly', 'yearly'])
+  .enum(['', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly'])
   .describe('needs a due date; "" stops repeating')
-const rruleOf = (r: z.infer<typeof repeat>) => (r ? `FREQ=${r.toUpperCase()}` : '')
+const rruleOf = (r: z.infer<typeof repeat>) => {
+  if (r === 'quarterly') return 'FREQ=MONTHLY;INTERVAL=3'
+  return r ? `FREQ=${r.toUpperCase()}` : ''
+}
 // without a due date, completing the task would end it instead of moving it on
 function checkRepeat(raw: string) {
   const t = parseTask('', raw)

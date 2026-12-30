@@ -16,7 +16,7 @@ Started from [opencloud-eu/web-app-skeleton](https://github.com/opencloud-eu/web
 
 ## MCP server
 
-Lets an AI assistant work with your tasks by the same rules as the extension: `list_projects`, `list_tasks`, `add_task`, `update_task`, `complete_task`, `add_project`, `close_project`. It runs locally over stdio and needs Node 22.18 or newer.
+Lets an AI assistant work with your tasks by the same rules as the extension: `list_projects`, `list_tasks`, `add_task`, `update_task`, `complete_task`, `add_project`, `close_project`, `park_project` (Convert to task). It runs locally over stdio and needs Node 22.18 or newer.
 
 Run `pnpm install` in this repository, then register the server with your MCP client. For Claude Code:
 
